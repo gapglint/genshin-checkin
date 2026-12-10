@@ -237,7 +237,8 @@ class LobbyView(context: Context) : FrameLayout(context) {
         // 가로 화면: 세로 그림을 화면 높이에 맞춰 가운데에 두고, 이름표·패널은 왼쪽, 말풍선은 그림 오른쪽, 메뉴는 끝에.
         // (폭에 맞추면 그림이 화면의 몇 배로 길어져 얼굴이 아래 패널 밑에 깔린다.)
         val land = w > h
-        val panelW = if (land) minOf((w * 0.42f).toInt(), dp(400)) else w
+        // 가로 패널 폭: 화면의 42%, 작은 폰에서도 320dp는(출석 줄이 너무 접히지 않게), 그래도 절반·400dp는 넘지 않게.
+        val panelW = if (land) minOf(maxOf((w * 0.42f).toInt(), dp(320)), w / 2, dp(400)) else w
         // 오른쪽 메뉴는 남는 높이에 맞춰 크기·간격·이름표를 고른다(이름표·아래 패널과 겹치지 않게).
         val top = insetTop / resources.displayMetrics.density
         val hDp = (h - insetTop - insetBottom) / resources.displayMetrics.density
@@ -441,25 +442,29 @@ class LobbyView(context: Context) : FrameLayout(context) {
 
         // 이름표 + 아래 패널 (+ 출처)
         val bottom = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        var badge: View? = null
+        var metaLine: View? = null
         bottom.addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), 0, dp(20), dp(16))
-            addView(text(context.getString(R.string.lobby_fav_badge), 11f, t.dark, bold = true).apply {
+            badge = text(context.getString(R.string.lobby_fav_badge), 11f, t.dark, bold = true).apply {
                 setPadding(dp(9), dp(3), dp(9), dp(3))
                 background = GradientDrawable().apply { setColor(t.light); cornerRadius = dp(99).toFloat() }
-            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            }
+            addView(badge, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             addView(text(ui.name, when { ui.name.length > 6 -> 26f; ui.name.length > 4 -> 30f; else -> 34f }, Color.WHITE, bold = true, shadow = true).apply {
                 LobbyFont.title?.let { typeface = it }
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setPadding(0, 0, 0, dp(4)) // 명조 받침이 잘리지 않게
             })
-            addView(LinearLayout(context).apply {
+            metaLine = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 addView(ImageView(context).apply { setImageResource(Lobby.elementIcon(ui.element)); setColorFilter(t.light) }, LinearLayout.LayoutParams(dp(14), dp(14)))
                 addView(text(ui.meta, 12.5f, Color.WHITE, shadow = true).apply { setPadding(dp(6), 0, 0, 0) })
-            })
+            }
+            addView(metaLine)
         })
         bottom.addView(dock(ui, t, actions), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dp(14), 0, dp(14), 0) })
         // 출처: 지금 쓰는 공식 자료(그림·대사·음성)를 모두 적는다.
@@ -476,6 +481,12 @@ class LobbyView(context: Context) : FrameLayout(context) {
             setPadding(0, dp(8), 0, dp(12))
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         bottom.setPadding(insetLeft, 0, insetRight.takeUnless { land } ?: 0, insetBottom)
+        // 가로 화면이 낮으면(작은 폰) 패널이 위 레진·출석 표시까지 올라온다: '최애' 표시, 그다음 정보 줄을 뺀다.
+        if (land) for (extra in listOf(badge, metaLine)) {
+            bottom.measure(MeasureSpec.makeMeasureSpec(panelW + insetLeft, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+            if (bottom.measuredHeight <= h - insetTop - dp(12 + 44 + 8)) break
+            extra?.visibility = View.GONE
+        }
         addView(bottom, LayoutParams(if (land) panelW + insetLeft else MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
         bound = true
     }
