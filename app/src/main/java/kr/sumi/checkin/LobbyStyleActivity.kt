@@ -154,7 +154,8 @@ class LobbyStyleActivity : Activity() {
             heroArt = null
             if (fav != null) pool.execute {
                 val art = Lobby.cachedBackground(this, settings, w) ?: Lobby.background(this, settings, w)
-                runOnUiThread { if (!isDestroyed && heroArtKey == key && art != null) { heroArt = art; renderHero() } }
+                // 배경 탭이면 타일(공식 그림·내 사진)도 이 그림으로 다시 그린다. 안 그러면 고르는 순간 비어 있던 타일이 그대로 남는다.
+                runOnUiThread { if (!isDestroyed && heroArtKey == key && art != null) { heroArt = art; if (tab == TAB_BG) render() else renderHero() } }
             }
         }
         val art = heroArt
@@ -380,8 +381,16 @@ class LobbyStyleActivity : Activity() {
         if (official) tile(getString(R.string.lobby_bg_official), settings.lobbyBackground == Lobby.BG_OFFICIAL, ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             // 공식 그림을 쓰는 중이면 미리보기와 같은 그림, 아니면 최애 얼굴
+            // (그림을 아직 받는 중이면 최애 얼굴을 먼저 보이고, 얼굴도 아직 안 읽었으면 읽어서 넣는다.)
+            val image = this
             heroArt?.takeIf { settings.lobbyBackground == Lobby.BG_OFFICIAL }?.let { setImageBitmap(it) }
-                ?: fav?.image?.let { url -> busts[url]?.let { setImageBitmap(it) } }
+                ?: fav?.image?.let { url ->
+                    busts[url]?.let { setImageBitmap(it) } ?: pool.execute {
+                        val bmp = Lobby.bust(this@LobbyStyleActivity, url, keep = false)
+                        if (bmp != null) busts[url] = bmp
+                        runOnUiThread { if (bmp != null && image.drawable == null) image.setImageBitmap(bmp) }
+                    }
+                }
         }) { settings.lobbyBackground = Lobby.BG_OFFICIAL; render() }
         val photo = Lobby.photoFile(this)
         tile(getString(R.string.lobby_bg_photo), settings.lobbyBackground == Lobby.BG_PHOTO, if (photo.exists()) ImageView(this).apply {
