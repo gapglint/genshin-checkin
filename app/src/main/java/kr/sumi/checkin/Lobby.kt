@@ -357,6 +357,10 @@ object Lobby {
 
     private fun portraitName(name: String) = "portrait_${name.hashCode().toUInt()}.jpg"
 
+    /** 받아 둔 공식 세로 그림(배경으로 고르지 않았어도). 꾸미기 화면의 '공식 그림' 칸에 쓴다. 없으면 null. */
+    fun cachedPortrait(context: Context, name: String, maxWidth: Int): Bitmap? =
+        if (!officialArtAllowed(context)) null else File(dir(context), portraitName(name)).takeIf { it.exists() }?.let { decode(it, maxWidth) }
+
     /** 호요랩 위키 캐릭터 문서의 갤러리 세로 그림을 받아 저장한다(한 번만). 못 찾으면 null. */
     private fun portraitFile(context: Context, name: String): File? {
         val file = File(dir(context), portraitName(name))

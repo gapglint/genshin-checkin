@@ -81,7 +81,8 @@ class LobbyStyleActivity : Activity() {
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(4), dp(16), dp(32)) }
         hero = FrameLayout(this)
         tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundResource(R.color.surface) }
-        val heroHeight = minOf(dp(300), resources.displayMetrics.heightPixels * 38 / 100)
+        // 가로 화면은 높이의 38%가 너무 낮아(제목·이름이 겹친다) 최소 150dp는 둔다.
+        val heroHeight = minOf(dp(300), resources.displayMetrics.heightPixels * 38 / 100).let { if (land()) maxOf(it, dp(150)) else it }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundResource(R.color.bg)
@@ -139,6 +140,8 @@ class LobbyStyleActivity : Activity() {
             else -> voicePanel()
         }
     }
+
+    private fun land() = resources.displayMetrics.widthPixels > resources.displayMetrics.heightPixels
 
     /** 위의 미리보기: 지금 최애·배경으로 그린 로비, 뒤로 가기, 카드형·로비형 전환. */
     private fun renderHero() {
@@ -221,7 +224,10 @@ class LobbyStyleActivity : Activity() {
                 setPadding(dp(12), dp(8), dp(12), dp(10))
                 val r = dp(14).toFloat()
                 background = GradientDrawable().apply { setColor(0xEEFFFFFF.toInt()); cornerRadii = floatArrayOf(r, r, r, r, r, r, dp(4).toFloat(), dp(4).toFloat()) }
-            }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(14), statusTop + dp(56), w / 3, 0) })
+            }, if (land()) FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
+                // 가로 화면: 높이가 낮아 제목 아래에 두면 이름과 겹친다. 이름 오른쪽 아래에 둔다.
+                setMargins(w * 2 / 5, 0, dp(16), dp(16))
+            } else FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(14), statusTop + dp(56), w / 3, 0) })
         }
         // 아래쪽: 최애 표시·이름·정보
         val owned = characters?.firstOrNull { it.name == fav.name }
@@ -235,6 +241,7 @@ class LobbyStyleActivity : Activity() {
                 setPadding(dp(8), dp(2), dp(8), dp(2))
                 // 밝은 그림 위에서도 보이게 어두운 바탕
                 background = GradientDrawable().apply { setColor(0x66000000); cornerRadius = dp(99).toFloat() }
+                if (land()) visibility = View.GONE // 가로 화면은 높이가 모자라 뺀다.
             }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             addView(TextView(this@LobbyStyleActivity).apply {
                 text = CharNames.of(fav.name); textSize = 30f; setTextColor(Color.WHITE)
@@ -379,16 +386,34 @@ class LobbyStyleActivity : Activity() {
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (row.childCount > 0) leftMargin = dp(10) })
 
         if (official) tile(getString(R.string.lobby_bg_official), settings.lobbyBackground == Lobby.BG_OFFICIAL, ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            // 공식 그림을 쓰는 중이면 미리보기와 같은 그림, 아니면 최애 얼굴
-            // (그림을 아직 받는 중이면 최애 얼굴을 먼저 보이고, 얼굴도 아직 안 읽었으면 읽어서 넣는다.)
+            // 칸을 채우되 얼굴이 보이게: 세로 그림은 얼굴(모르면 위 1/4)을 칸의 40% 높이에, 가운데 맞춤.
+            scaleType = ImageView.ScaleType.MATRIX
+            val faceY = fav?.let { Lobby.portraitFace(this@LobbyStyleActivity, it.name)?.centerY() } ?: 0.25f
+            fun fit(v: ImageView) {
+                val d = v.drawable ?: return
+                val vw = v.width - v.paddingLeft - v.paddingRight; val vh = v.height - v.paddingTop - v.paddingBottom
+                if (vw <= 0 || vh <= 0 || d.intrinsicWidth <= 0 || d.intrinsicHeight <= 0) return
+                val scale = maxOf(vw.toFloat() / d.intrinsicWidth, vh.toFloat() / d.intrinsicHeight)
+                val dh = d.intrinsicHeight * scale
+                // 얼굴 칸(정사각형에 가까운 얼굴 그림)이면 가운데, 세로 그림이면 얼굴 쪽
+                val portrait = d.intrinsicHeight > d.intrinsicWidth * 1.3f
+                val dy = if (portrait) (vh * 0.4f - faceY * dh).coerceIn(vh - dh, 0f) else (vh - dh) / 2
+                v.imageMatrix = android.graphics.Matrix().apply { setScale(scale, scale); postTranslate((vw - d.intrinsicWidth * scale) / 2, dy) }
+            }
+            addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> fit(v as ImageView) }
+            // 공식 그림을 쓰는 중이면 미리보기와 같은 그림. 아니어도 받아 둔 세로 그림이 있으면 그것(고르면 보일 그림).
+            // 세로 그림을 아직 받지 않았으면 최애 얼굴로 대신한다.
             val image = this
+            val portraitW = resources.displayMetrics.widthPixels / 3
             heroArt?.takeIf { settings.lobbyBackground == Lobby.BG_OFFICIAL }?.let { setImageBitmap(it) }
-                ?: fav?.image?.let { url ->
-                    busts[url]?.let { setImageBitmap(it) } ?: pool.execute {
-                        val bmp = Lobby.bust(this@LobbyStyleActivity, url, keep = false)
-                        if (bmp != null) busts[url] = bmp
-                        runOnUiThread { if (bmp != null && image.drawable == null) image.setImageBitmap(bmp) }
+                ?: fav?.let { f ->
+                    f.image?.let { url -> busts[url] }?.let { setImageBitmap(it) }
+                    pool.execute {
+                        val art = Lobby.cachedPortrait(this@LobbyStyleActivity, f.name, portraitW)
+                        val bmp = art ?: f.image?.takeIf { busts[it] == null }?.let { url ->
+                            Lobby.bust(this@LobbyStyleActivity, url, keep = false)?.also { busts[url] = it }
+                        }
+                        runOnUiThread { if (bmp != null) { image.setImageBitmap(bmp); fit(image) } }
                     }
                 }
         }) { settings.lobbyBackground = Lobby.BG_OFFICIAL; render() }
