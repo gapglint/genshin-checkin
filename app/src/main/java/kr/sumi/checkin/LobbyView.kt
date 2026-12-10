@@ -116,6 +116,9 @@ class LobbyView(context: Context) : FrameLayout(context) {
     /** 상태바·내비게이션 바 높이. 그림은 화면 끝까지 채우고, 누르는 것과 글자만 이만큼 안쪽에 둔다. */
     private var insetTop = 0
     private var insetBottom = 0
+    // 가로 화면에서는 내비게이션 바·카메라 구멍이 왼쪽이나 오른쪽에 온다.
+    private var insetLeft = 0
+    private var insetRight = 0
     private var lastBind: (() -> Unit)? = null
     /** '전체 보기'로 펼친 긴 대사. */
     private var expandedQuote: String? = null
@@ -162,14 +165,14 @@ class LobbyView(context: Context) : FrameLayout(context) {
         isClickable = true
         setOnApplyWindowInsetsListener { _, insets ->
             val bars = if (android.os.Build.VERSION.SDK_INT >= 30) {
-                insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout()).let { it.top to it.bottom }
+                insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+                    .let { intArrayOf(it.left, it.top, it.right, it.bottom) }
             } else {
                 @Suppress("DEPRECATION")
-                insets.systemWindowInsetTop to insets.systemWindowInsetBottom
+                intArrayOf(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
             }
-            if (bars.first != insetTop || bars.second != insetBottom) {
-                insetTop = bars.first
-                insetBottom = bars.second
+            if (!bars.contentEquals(intArrayOf(insetLeft, insetTop, insetRight, insetBottom))) {
+                insetLeft = bars[0]; insetTop = bars[1]; insetRight = bars[2]; insetBottom = bars[3]
                 lastBind?.invoke()
             }
             insets
@@ -262,11 +265,16 @@ class LobbyView(context: Context) : FrameLayout(context) {
             }
             addView(image, LayoutParams(imgW, imgH).apply { leftMargin = maxOf(imgLeft, 0) })
             if (imgLeft < 0) image.translationX = imgLeft.toFloat()
-            // 가로 화면에서 그림 좌우 끝을 배경색으로 잇는다.
-            if (land && imgLeft > 0) for (left in listOf(true, false)) addView(View(context).apply {
-                background = GradientDrawable(if (left) GradientDrawable.Orientation.RIGHT_LEFT else GradientDrawable.Orientation.LEFT_RIGHT,
-                    intArrayOf(LobbyTheme.alpha(t.dark, 0), t.dark))
-            }, LayoutParams(dp(56), MATCH_PARENT).apply { leftMargin = if (left) imgLeft else imgLeft + imgW - dp(56) })
+            // 가로 화면에서 그림 좌우 끝을 배경색으로 잇는다. 그림 바깥은 배경색으로 덮는다:
+            // 숨 쉬듯 커질 때(3%) 그림 끝이 바깥으로 삐져나와 밝은 세로줄로 보이지 않게.
+            if (land && imgLeft > 0) for (left in listOf(true, false)) {
+                addView(View(context).apply {
+                    background = GradientDrawable(if (left) GradientDrawable.Orientation.RIGHT_LEFT else GradientDrawable.Orientation.LEFT_RIGHT,
+                        intArrayOf(LobbyTheme.alpha(t.dark, 0), LobbyTheme.alpha(t.dark, 0xB0), t.dark))
+                }, LayoutParams(dp(72), MATCH_PARENT).apply { leftMargin = if (left) imgLeft else imgLeft + imgW - dp(72) })
+                addView(View(context).apply { setBackgroundColor(t.dark) },
+                    LayoutParams(imgLeft + 1, MATCH_PARENT).apply { leftMargin = if (left) 0 else imgLeft + imgW - 1 })
+            }
             artBottom = if (land) h else minOf(imgH, (h * 0.76f).toInt())
             // 새 그림이면 부드럽게 나타나고, 그림은 숨 쉬듯 아주 천천히 커졌다 작아진다.
             // 무늬로 그려 두었다가 그림이 도착했을 때만 서서히(처음부터 있던 그림은 바로).
@@ -324,14 +332,14 @@ class LobbyView(context: Context) : FrameLayout(context) {
             }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { rightMargin = dp(8) })
         }
         hud.addView(roundIcon(R.drawable.ic_settings, 40, context.getString(R.string.lobby_settings)) { actions.onSettings() })
-        addView(hud, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dp(16), insetTop + dp(12), dp(16), 0) })
+        addView(hud, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(insetLeft + dp(16), insetTop + dp(12), insetRight + dp(16), 0) })
 
         // 말풍선 자리: 세로는 왼쪽 16 ~ 메뉴 앞 86. 가로는 그림 오른쪽 끝부터 메뉴 앞까지(최소 220dp).
         val bubbleLeft = if (land) {
             val artRight = art?.let { (w + minOf(h * it.width / it.height, w)) / 2 } ?: (w / 2)
-            maxOf(panelW, minOf(artRight - dp(24), w - dp(86 + 220)))
-        } else dp(16)
-        val bubbleW = w - bubbleLeft - dp(86)
+            maxOf(insetLeft + panelW, minOf(artRight - dp(24), w - insetRight - dp(86 + 220)))
+        } else insetLeft + dp(16)
+        val bubbleW = w - bubbleLeft - insetRight - dp(86)
         // 말풍선: 최애의 대사(있으면) + 앱이 한 일 한 줄. 누르면 다른 대사, 🔊는 지금 대사 다시 듣기, ✕는 닫기.
         bubbleText = ui.quote ?: ui.greeting
         bubbleView = null
@@ -396,7 +404,7 @@ class LobbyView(context: Context) : FrameLayout(context) {
                 })
             }
         }.let { bubble ->
-            addView(bubble, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(bubbleLeft, bubbleTop(bubble, ui.face, art, w, h), dp(86), 0) })
+            addView(bubble, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(bubbleLeft, bubbleTop(bubble, ui.face, art, w, h), insetRight + dp(86), 0) })
             bubbleView = bubble
         }
 
@@ -429,7 +437,7 @@ class LobbyView(context: Context) : FrameLayout(context) {
                 }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(2) })
             })
         }
-        addView(side, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.END).apply { setMargins(0, dp(menuTop), dp(10), 0) })
+        addView(side, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.END).apply { setMargins(0, dp(menuTop), insetRight + dp(10), 0) })
 
         // 이름표 + 아래 패널 (+ 출처)
         val bottom = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -467,8 +475,8 @@ class LobbyView(context: Context) : FrameLayout(context) {
             gravity = Gravity.CENTER
             setPadding(0, dp(8), 0, dp(12))
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        bottom.setPadding(0, 0, 0, insetBottom)
-        addView(bottom, LayoutParams(if (land) panelW else MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
+        bottom.setPadding(insetLeft, 0, insetRight.takeUnless { land } ?: 0, insetBottom)
+        addView(bottom, LayoutParams(if (land) panelW + insetLeft else MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
         bound = true
     }
 
