@@ -1743,7 +1743,8 @@ class MainActivity : Activity() {
         val first = items.firstOrNull()?.first
         val art = first?.let { name -> store.calendarAwards.firstOrNull { it.name == name }?.icon?.takeIf { it.isNotEmpty() } }
         val right = listOfNotNull(RewardHistory.formatTotals(items, max = 1), DateFormat.format("M/d", Date(r.at)).toString()).joinToString(" · ")
-        return Triple(ItemIcons.of(first ?: r.reward), right, art)
+        // 보상을 모르는 코드는 선물 상자(원석을 받은 것처럼 보이지 않게, 카드형 보상 내역 화면과 같이).
+        return Triple(first?.let { ItemIcons.of(it) } ?: R.drawable.ic_item_gift, right, art)
     }
 
     private fun LobbyMenu.redeemMenu() {
