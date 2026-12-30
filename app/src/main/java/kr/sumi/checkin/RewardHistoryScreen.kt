@@ -143,13 +143,10 @@ class RewardHistoryScreen(private val context: Context) {
 
     /** 이번 달 받은 보상(출석·보충 + 이 앱으로 받은 리딤)을 크게. 메인 화면의 출석 카드와 같은 남색 카드. */
     private fun monthCard(s: HistoryUiState): View {
-        val attendance = s.entries.filter { it.date.startsWith(s.month) }
-        val codes = s.codes.filter { ServerClock.dayOf(it.at).toString().startsWith(s.month) }
-        val items = attendance.map { it.name to it.count } + codes.mapNotNull { it.reward }.flatMap { Redeem.rewardItems(it) }
-        val totals = RewardHistory.totals(items)
-        val primo = totals.filter { ItemIcons.isPrimogem(it.first) }.sumOf { it.second }
-        val mora = totals.filter { ItemIcons.isMora(it.first) }.sumOf { it.second }
-        val others = totals.count { !ItemIcons.isPrimogem(it.first) && !ItemIcons.isMora(it.first) }
+        val summary = RewardHistory.monthSummary(s.entries, s.codes, s.month)
+        val primo = summary.primogems
+        val mora = summary.mora
+        val others = summary.otherKinds
 
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -171,8 +168,8 @@ class RewardHistoryScreen(private val context: Context) {
         card.addView(View(context).apply { setBackgroundResource(R.color.hero_line) },
             LinearLayout.LayoutParams(MATCH_PARENT, dp(1)).apply { topMargin = dp(16); bottomMargin = dp(12) })
         val facts = listOfNotNull(
-            context.resources.getQuantityString(R.plurals.home_history_fact_attendance, attendance.size, attendance.size),
-            context.resources.getQuantityString(R.plurals.home_history_fact_codes, codes.size, codes.size),
+            context.resources.getQuantityString(R.plurals.home_history_fact_attendance, summary.attendance, summary.attendance),
+            context.resources.getQuantityString(R.plurals.home_history_fact_codes, summary.codes, summary.codes),
             if (others > 0) context.resources.getQuantityString(R.plurals.home_history_fact_others, others, others) else null,
         )
         card.addView(TextView(context).apply {

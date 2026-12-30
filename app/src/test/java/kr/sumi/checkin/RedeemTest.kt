@@ -126,6 +126,26 @@ class RewardHistoryTest {
         assertEquals(1, RewardHistory.unseenCodes(listOf(RedeemedCode("A", 300L, null), RedeemedCode("B", 100L, null)), seenAt = 200L))
     }
 
+    @Test fun monthSummaryCountsRedeemedCodes() {
+        fun at(month: Int, day: Int) = java.time.LocalDate.of(2026, month, day).atTime(12, 0).atZone(ServerClock.ZONE).toInstant().toEpochMilli()
+        val entries = listOf(RewardEntry("2", "모라", 5000, "2026-12-02"), RewardEntry("1", "영웅의 경험", 2, "2026-12-01"),
+            RewardEntry("0", "원석", 20, "2026-11-30"))
+        val codes = listOf(
+            RedeemedCode("TSARITSA", at(12, 29), "Primogem*30;Mora*20000;Hero's Wit*2"),
+            RedeemedCode("QIZSPTZEZGVG", at(12, 20), null),
+            RedeemedCode("OLDCODE", at(11, 30), "Primogem*60"),
+        )
+        val s = RewardHistory.monthSummary(entries, codes, "2026-12")
+        // 리딤 원석 30이 들어가고, 지난달 출석·코드는 빠진다.
+        assertEquals(30, s.primogems)
+        assertEquals(25000, s.mora)
+        assertEquals(1, s.otherKinds)
+        assertEquals(listOf("영웅의 경험" to 4), s.totals.filter { it.first == "영웅의 경험" })
+        assertEquals(2, s.attendance)
+        assertEquals(2, s.codes)
+        assertEquals(1, s.unknownCodes)
+    }
+
     @Test fun totalsPutPrimogemFirstAndFormat() {
         val totals = RewardHistory.totals(listOf("모라" to 5000, "원석" to 20, "모라" to 5000, "영웅의 경험" to 2, "원석" to 40))
         assertEquals(listOf("원석" to 60, "모라" to 10000, "영웅의 경험" to 2), totals)

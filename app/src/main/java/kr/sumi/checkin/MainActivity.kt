@@ -1696,20 +1696,23 @@ class MainActivity : Activity() {
     private fun LobbyMenu.historyBody(store: Store, entries: List<RewardEntry>?, error: String?) {
         val month = ServerClock.today().toString().take(7)
         val thisMonth = entries.orEmpty().filter { it.date.startsWith(month) }
-        val totals = RewardHistory.totals(thisMonth.map { it.name to it.count })
-        fun sum(kind: (String) -> Boolean) = totals.filter { kind(it.first) }.sumOf { it.second }
+        // 출석·보충 + 이 앱으로 받은 리딤 코드(카드형 보상 내역 화면과 같은 합계).
+        val summary = RewardHistory.monthSummary(thisMonth, store.redeemLog, month)
         card {
             head(month.takeLast(2).toInt().let { getString(R.string.main_month_rewards, it, monthName(it)) })
             when {
                 entries == null -> line(getString(R.string.main_loading))
                 error != null -> line(error)
-                else -> iconStats(
-                    Triple(R.drawable.ic_item_primogem, "%,d".format(sum(ItemIcons::isPrimogem)), getString(R.string.main_primogems)),
-                    Triple(R.drawable.ic_item_mora, "%,d".format(sum(ItemIcons::isMora)), getString(R.string.main_mora)),
-                    totals.count { !ItemIcons.isPrimogem(it.first) && !ItemIcons.isMora(it.first) }.let { kinds ->
-                        Triple(R.drawable.ic_item_gift, resources.getQuantityString(R.plurals.main_item_kinds, kinds, kinds), getString(R.string.main_other_items))
-                    },
-                )
+                else -> {
+                    iconStats(
+                        Triple(R.drawable.ic_item_primogem, "%,d".format(summary.primogems), getString(R.string.main_primogems)),
+                        Triple(R.drawable.ic_item_mora, "%,d".format(summary.mora), getString(R.string.main_mora)),
+                        summary.otherKinds.let { kinds ->
+                            Triple(R.drawable.ic_item_gift, resources.getQuantityString(R.plurals.main_item_kinds, kinds, kinds), getString(R.string.main_other_items))
+                        },
+                    )
+                    if (summary.unknownCodes > 0) line(resources.getQuantityString(R.plurals.home_history_unknown, summary.unknownCodes, summary.unknownCodes))
+                }
             }
         }
         card {

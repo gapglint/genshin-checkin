@@ -44,6 +44,29 @@ object RewardHistory {
         return sums.entries.sortedBy { rank(it.key) }.map { it.key to it.value }
     }
 
+    /**
+     * 한 달 동안 받은 보상: 출석·보충 기록 + 이 앱으로 받은 리딤 코드(위키에 적힌 보상).
+     * 보상을 모르는 코드(커뮤니티 글에서 찾은 것 등)는 합계에 넣지 못해 [unknownCodes]로 센다.
+     */
+    data class MonthSummary(val totals: List<Pair<String, Int>>, val attendance: Int, val codes: Int, val unknownCodes: Int) {
+        val primogems get() = totals.filter { ItemIcons.isPrimogem(it.first) }.sumOf { it.second }
+        val mora get() = totals.filter { ItemIcons.isMora(it.first) }.sumOf { it.second }
+        val otherKinds get() = totals.count { !ItemIcons.isPrimogem(it.first) && !ItemIcons.isMora(it.first) }
+    }
+
+    /** [month]('yyyy-MM', 서버 기준)에 받은 보상 합계. */
+    fun monthSummary(entries: List<RewardEntry>, codes: List<RedeemedCode>, month: String): MonthSummary {
+        val attendance = entries.filter { it.date.startsWith(month) }
+        val monthCodes = codes.filter { ServerClock.dayOf(it.at).toString().startsWith(month) }
+        val codeItems = monthCodes.map { c -> c.reward?.let { Redeem.rewardItems(it) }.orEmpty() }
+        return MonthSummary(
+            totals = totals(attendance.map { it.name to it.count } + codeItems.flatten()),
+            attendance = attendance.size,
+            codes = monthCodes.size,
+            unknownCodes = codeItems.count { it.isEmpty() },
+        )
+    }
+
     /** '원석 ×140 · 모라 ×20,000 외 3종'. 비어 있으면 null. */
     fun formatTotals(totals: List<Pair<String, Int>>, max: Int = 3): String? {
         if (totals.isEmpty()) return null
