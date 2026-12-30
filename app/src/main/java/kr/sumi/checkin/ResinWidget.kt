@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 
@@ -27,6 +28,32 @@ class ResinWidget : AppWidgetProvider() {
         /** 이 폭(dp) 이상이면 파견·주전자·의뢰도 보인다. */
         private const val WIDE_DP = 250
 
+        /** 이보다 좁으면(2칸이 좁게 나오는 홈 화면) 주전자 아이콘도 빼고 글자를 한 단계 더 줄인다. */
+        private const val TIGHT_DP = 160
+
+        /**
+         * 폭에 맞춘 모양. 작은 크기(기본 2칸): 레진 아이콘을 빼고 글자를 조금 줄여 주전자 동전까지 한 줄에 넣는다
+         * (화면 크기를 '중간'으로 둬도 들어가게). 넓으면 아이콘과 파견·주전자·의뢰. 메모가 없으면(로그인 전 등) 숫자 칸은 숨긴다.
+         */
+        internal fun layout(views: RemoteViews, widthDp: Int, hasNote: Boolean, density: Float) {
+            val wide = widthDp >= WIDE_DP
+            val tight = widthDp < TIGHT_DP
+            views.setViewVisibility(R.id.widgetIcon, if (wide) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.widgetCoinSmall, if (hasNote && !wide) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.widgetStats, if (hasNote && wide) View.VISIBLE else View.GONE)
+            // 넓을 때는 레이아웃의 글자 크기·여백 그대로. RemoteViews는 그릴 때마다 새로 만들어 되돌릴 필요가 없다.
+            if (wide) return
+            val pad = ((if (tight) 12 else 14) * density).toInt()
+            views.setViewPadding(android.R.id.background, pad, 0, pad, 0)
+            views.setTextViewTextSize(R.id.widgetResin, TypedValue.COMPLEX_UNIT_SP, if (tight) 15f else 16f)
+            views.setTextViewTextSize(R.id.widgetFull, TypedValue.COMPLEX_UNIT_SP, 11f)
+            views.setTextViewTextSize(R.id.widgetCoinSmallValue, TypedValue.COMPLEX_UNIT_SP, if (tight) 14f else 15f)
+            views.setViewVisibility(R.id.widgetCoinIcon, if (tight) View.GONE else View.VISIBLE)
+        }
+
+        /** '142 / 200'. 작은 크기에서는 띄어쓰기 없이 '142/200'(좁은 칸에서 잘리지 않게). */
+        internal fun resinText(resin: Int, max: Int, widthDp: Int) = if (widthDp >= WIDE_DP) "$resin / $max" else "$resin/$max"
+
         fun updateAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context) ?: return
             for (id in manager.getAppWidgetIds(ComponentName(context, ResinWidget::class.java))) update(context, manager, id)
@@ -34,6 +61,7 @@ class ResinWidget : AppWidgetProvider() {
 
         private fun update(context: Context, manager: AppWidgetManager, id: Int) {
             val views = RemoteViews(context.packageName, R.layout.widget_resin)
+            val widthDp = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
             val store = AppSettings(context).current()
             val note = store?.note
             if (note == null) {
@@ -41,14 +69,14 @@ class ResinWidget : AppWidgetProvider() {
                 views.setTextViewText(R.id.widgetFull, context.getString(if (store == null) R.string.home_widget_login_hint else R.string.home_widget_open_to_load))
             } else {
                 val ui = Notes.ui(note)
-                views.setTextViewText(R.id.widgetResin, "${ui.resin} / ${ui.maxResin}")
+                views.setTextViewText(R.id.widgetResin, resinText(ui.resin, ui.maxResin, widthDp))
                 views.setTextViewText(R.id.widgetFull, if (ui.fullLabel.isEmpty()) ui.fullTime else context.getString(R.string.home_widget_full_at, ui.fullTime))
                 views.setTextViewText(R.id.widgetExpeditions, ui.expeditions.substringBefore(" ")) // '3/4 완료'에서 숫자만
                 views.setTextViewText(R.id.widgetCoin, ui.coin)
                 views.setTextViewText(R.id.widgetCommissions, ui.commissions)
             }
-            val wide = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) >= WIDE_DP
-            views.setViewVisibility(R.id.widgetStats, if (note != null && wide) View.VISIBLE else View.GONE)
+            layout(views, widthDp, hasNote = note != null, density = context.resources.displayMetrics.density)
+            if (note != null) views.setTextViewText(R.id.widgetCoinSmallValue, Notes.ui(note).coin)
             val open = PendingIntent.getActivity(
                 context, 0, Intent(context, MainActivity::class.java),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,

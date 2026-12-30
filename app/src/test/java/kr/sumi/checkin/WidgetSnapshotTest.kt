@@ -23,12 +23,16 @@ class WidgetSnapshotTest {
     private fun snap(widthDp: Int, wide: Boolean, night: Boolean) {
         paparazzi.unsafeUpdateConfig(DeviceConfig.PIXEL_6.copy(locale = "ko").copy(nightMode = if (night) NightMode.NIGHT else NightMode.NOTNIGHT))
         val widget = paparazzi.inflate<View>(R.layout.widget_resin)
-        widget.findViewById<TextView>(R.id.widgetResin).text = "142 / 200"
+        widget.findViewById<TextView>(R.id.widgetResin).text = ResinWidget.resinText(142, 200, widthDp)
         widget.findViewById<TextView>(R.id.widgetFull).text = "오후 3:20 가득"
         widget.findViewById<TextView>(R.id.widgetExpeditions).text = "2/5"
         widget.findViewById<TextView>(R.id.widgetCoin).text = "1,840"
         widget.findViewById<TextView>(R.id.widgetCommissions).text = "3/4"
-        widget.findViewById<View>(R.id.widgetStats).visibility = if (wide) View.VISIBLE else View.GONE
+        widget.findViewById<TextView>(R.id.widgetCoinSmallValue).text = "1,840"
+        // 위젯과 같은 설정(작으면 아이콘 빼고 주전자 동전)을 RemoteViews로 만들어 그대로 입힌다.
+        android.widget.RemoteViews(paparazzi.context.packageName, R.layout.widget_resin)
+            .also { ResinWidget.layout(it, widthDp, hasNote = true, density = paparazzi.context.resources.displayMetrics.density) }
+            .reapply(paparazzi.context, widget)
         val density = paparazzi.context.resources.displayMetrics.density
         // 홈 화면처럼 바탕 위에 위젯 한 칸 높이로 놓는다.
         val frame = FrameLayout(paparazzi.context).apply {
@@ -42,6 +46,9 @@ class WidgetSnapshotTest {
     }
 
     @Test fun smallLight() = snap(170, wide = false, night = false)
+    /** 2칸이 좁게 나오는 홈 화면(화면 크기 '중간' 이상). */
+    @Test fun smallNarrow() = snap(140, wide = false, night = false)
+    @Test fun smallDark() = snap(170, wide = false, night = true)
     @Test fun wideLight() = snap(360, wide = true, night = false)
     @Test fun wideDark() = snap(360, wide = true, night = true)
 }
