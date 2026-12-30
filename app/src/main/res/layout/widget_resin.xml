@@ -37,9 +37,9 @@
     <!-- 작은 크기의 레진 아이콘(크기는 RemoteViews로 바꿀 수 없어 따로 둔다). -->
     <ImageView
         android:id="@+id/widgetIconSmall"
-        android:layout_width="16dp"
-        android:layout_height="16dp"
-        android:layout_marginEnd="5dp"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:layout_marginEnd="4dp"
         android:importantForAccessibility="no"
         android:src="@drawable/ic_item_resin"
         android:visibility="gone" />
@@ -99,8 +99,8 @@
 
             <ImageView
                 android:id="@+id/widgetCoinIcon"
-                android:layout_width="12dp"
-                android:layout_height="12dp"
+                android:layout_width="14dp"
+                android:layout_height="14dp"
                 android:layout_marginEnd="2dp"
                 android:importantForAccessibility="no"
                 android:src="@drawable/ic_note_teapot" />

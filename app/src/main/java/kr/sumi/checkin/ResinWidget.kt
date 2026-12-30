@@ -57,9 +57,13 @@ class ResinWidget : AppWidgetProvider() {
             views.setTextViewTextSize(R.id.widgetCoinSmallValue, TypedValue.COMPLEX_UNIT_SP, if (tight) 13f else 15f)
         }
 
-        /** '142 / 200'. 작은 크기에서는 띄어쓰기 없이 '142/200'으로, '/200'은 작게(좁은 칸에서 잘리지 않게). */
+        /**
+         * '142 / 200'. 작은 크기에서는 띄어쓰기 없이 '142/200'으로, '/200'은 작게(좁은 칸에서 잘리지 않게).
+         * 아주 좁으면 지금 레진 수만('142', 최대치는 거의 늘 같아서).
+         */
         internal fun resinText(resin: Int, max: Int, widthDp: Int): CharSequence {
             if (widthDp >= WIDE_DP) return "$resin / $max"
+            if (widthDp in 1 until TIGHT_DP) return "$resin"
             val text = android.text.SpannableString("$resin/$max")
             text.setSpan(android.text.style.RelativeSizeSpan(0.72f), "$resin".length, text.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             return text
@@ -76,11 +80,44 @@ class ResinWidget : AppWidgetProvider() {
         /** 배경 불투명도와 게임 아이콘(받아 둔 것만). 미리보기(설정 화면)와 위젯이 같이 쓴다. */
         internal fun applyLook(context: Context, views: RemoteViews, opacityPercent: Int) {
             views.setInt(R.id.widgetBg, "setImageAlpha", opacityPercent * 255 / 100)
-            Lobby.cachedWikiItemIcon(context, Lobby.WIKI_ITEM_RESIN)?.let {
+            Lobby.cachedWikiItemIcon(context, Lobby.WIKI_ITEM_RESIN)?.let(::forWidget)?.let {
                 views.setImageViewBitmap(R.id.widgetIcon, it)
                 views.setImageViewBitmap(R.id.widgetIconSmall, it)
             }
-            Lobby.cachedWikiItemIcon(context, Lobby.WIKI_ITEM_REALM_CURRENCY)?.let { views.setImageViewBitmap(R.id.widgetCoinIcon, it) }
+            Lobby.cachedWikiItemIcon(context, Lobby.WIKI_ITEM_REALM_CURRENCY)?.let(::forWidget)?.let { views.setImageViewBitmap(R.id.widgetCoinIcon, it) }
+        }
+
+        private val trimmed = java.util.WeakHashMap<android.graphics.Bitmap, android.graphics.Bitmap>()
+
+        /**
+         * 위키 그림은 둘레에 빈 여백이 넓어 작은 칸에서 아이콘이 작게 보인다. 투명한 가장자리를 잘라 내고,
+         * 위젯에 보낼 그림이 크지 않게 128px 안으로 줄인다.
+         */
+        internal fun forWidget(source: android.graphics.Bitmap): android.graphics.Bitmap = synchronized(trimmed) {
+            trimmed.getOrPut(source) {
+                val bounds = opaqueBounds(source)
+                val cut = if (bounds == null) source else android.graphics.Bitmap.createBitmap(source, bounds.left, bounds.top, bounds.width(), bounds.height())
+                val scale = 128f / maxOf(cut.width, cut.height)
+                if (scale >= 1f) cut else android.graphics.Bitmap.createScaledBitmap(cut, maxOf(1, (cut.width * scale).toInt()), maxOf(1, (cut.height * scale).toInt()), true)
+            }
+        }
+
+        /** 거의 투명하지 않은 픽셀이 있는 범위(정사각형으로 넓혀 그림이 찌그러지지 않게). 다 투명하면 null. */
+        internal fun opaqueBounds(b: android.graphics.Bitmap): android.graphics.Rect? {
+            val w = b.width
+            val h = b.height
+            val px = IntArray(w * h).also { b.getPixels(it, 0, w, 0, 0, w, h) }
+            var left = w; var top = h; var right = -1; var bottom = -1
+            for (y in 0 until h) for (x in 0 until w) if ((px[y * w + x] ushr 24) > 24) {
+                if (x < left) left = x; if (x > right) right = x; if (y < top) top = y; if (y > bottom) bottom = y
+            }
+            if (right < 0) return null
+            val side = maxOf(right - left + 1, bottom - top + 1)
+            val cx = (left + right + 1) / 2
+            val cy = (top + bottom + 1) / 2
+            val l = (cx - side / 2).coerceIn(0, maxOf(0, w - side))
+            val t = (cy - side / 2).coerceIn(0, maxOf(0, h - side))
+            return android.graphics.Rect(l, t, minOf(w, l + side), minOf(h, t + side))
         }
 
         /** 게임 아이콘을 아직 안 받았으면 한 번 받아 두고 위젯을 다시 그린다(실패하면 직접 그린 아이콘 그대로). */
