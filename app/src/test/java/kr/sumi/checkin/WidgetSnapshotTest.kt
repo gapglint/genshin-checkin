@@ -20,7 +20,7 @@ class WidgetSnapshotTest {
         renderingMode = SessionParams.RenderingMode.SHRINK, useDeviceResolution = true,
     )
 
-    private fun snap(widthDp: Int, wide: Boolean, night: Boolean) {
+    private fun snap(widthDp: Int, wide: Boolean, night: Boolean, opacity: Int = 100) {
         paparazzi.unsafeUpdateConfig(DeviceConfig.PIXEL_6.copy(locale = "ko").copy(nightMode = if (night) NightMode.NIGHT else NightMode.NOTNIGHT))
         val widget = paparazzi.inflate<View>(R.layout.widget_resin)
         widget.findViewById<TextView>(R.id.widgetResin).text = ResinWidget.resinText(142, 200, widthDp)
@@ -32,6 +32,7 @@ class WidgetSnapshotTest {
         // 위젯과 같은 설정(작으면 아이콘 빼고 주전자 동전)을 RemoteViews로 만들어 그대로 입힌다.
         android.widget.RemoteViews(paparazzi.context.packageName, R.layout.widget_resin)
             .also { ResinWidget.layout(it, widthDp, hasNote = true, density = paparazzi.context.resources.displayMetrics.density) }
+            .also { it.setInt(R.id.widgetBg, "setImageAlpha", opacity * 255 / 100) }
             .reapply(paparazzi.context, widget)
         val density = paparazzi.context.resources.displayMetrics.density
         // 홈 화면처럼 바탕 위에 위젯 한 칸 높이로 놓는다.
@@ -49,6 +50,8 @@ class WidgetSnapshotTest {
     /** 2칸이 좁게 나오는 홈 화면(화면 크기 '중간' 이상). */
     @Test fun smallNarrow() = snap(140, wide = false, night = false)
     @Test fun smallDark() = snap(170, wide = false, night = true)
+    /** 위젯 설정에서 배경 불투명도를 40%로 낮춘 것(바탕색이 비쳐 보인다). */
+    @Test fun smallTranslucent() = snap(170, wide = false, night = false, opacity = 40)
     @Test fun wideLight() = snap(360, wide = true, night = false)
     @Test fun wideDark() = snap(360, wide = true, night = true)
 }

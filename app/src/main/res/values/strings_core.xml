@@ -265,6 +265,12 @@
     <string name="home_widget_expeditions">Expeditions</string>
     <string name="home_widget_teapot">Currency</string>
     <string name="home_widget_commissions">Commissions</string>
+    <!-- 레진 위젯 설정(위젯을 길게 눌러 '설정') -->
+    <string name="widget_settings_title">Resin widget</string>
+    <string name="widget_settings_opacity">Background opacity</string>
+    <string name="widget_settings_percent">%1$d%%</string>
+    <string name="widget_settings_opacity_hint">Lower it to let your wallpaper show through. Long-press the widget to change it anytime.</string>
+    <string name="widget_settings_done">Done</string>
     <string name="home_widget_preview_redeem">Entered 3 new codes</string>
     <string name="home_widget_preview_period">Until Nov 3 · 10 days left</string>
     <string name="home_widget_preview_furina">Furina</string>

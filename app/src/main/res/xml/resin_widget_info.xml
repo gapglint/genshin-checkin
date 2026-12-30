@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 레진 위젯: 기본 2×1칸, 가로로 늘릴 수 있다. 레진 수는 30분마다 계산해서 바꾸고, 앱이 메모를 새로 받으면 바로 바꾼다. -->
+<!-- 레진 위젯: 기본 2×1칸, 가로로 늘릴 수 있다. 길게 눌러 '설정'에서 배경 불투명도를 고른다(Android 12부터는 처음 놓을 때 묻지 않는다). 레진 수는 30분마다 계산해서 바꾸고, 앱이 메모를 새로 받으면 바로 바꾼다. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="kr.sumi.checkin.ResinWidgetConfigActivity"
     android:description="@string/widget_description"
     android:initialLayout="@layout/widget_resin"
     android:minWidth="110dp"
@@ -12,4 +13,5 @@
     android:targetCellWidth="2"
     android:targetCellHeight="1"
     android:updatePeriodMillis="1800000"
-    android:widgetCategory="home_screen" />
+    android:widgetCategory="home_screen"
+    android:widgetFeatures="reconfigurable|configuration_optional" />

@@ -24,6 +24,12 @@ class ResinWidget : AppWidgetProvider() {
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
         update(context, manager, id)
 
+    override fun onDeleted(context: Context, ids: IntArray) {
+        val edit = context.getSharedPreferences("widgets", Context.MODE_PRIVATE).edit()
+        for (id in ids) edit.remove("resin_opacity_$id")
+        edit.apply()
+    }
+
     companion object {
         /** 이 폭(dp) 이상이면 파견·주전자·의뢰도 보인다. */
         private const val WIDE_DP = 250
@@ -45,7 +51,7 @@ class ResinWidget : AppWidgetProvider() {
             // 넓을 때는 레이아웃의 글자 크기·여백 그대로. RemoteViews는 그릴 때마다 새로 만들어 되돌릴 필요가 없다.
             if (wide) return
             val pad = ((if (tight) 10 else 14) * density).toInt()
-            views.setViewPadding(android.R.id.background, pad, 0, pad, 0)
+            views.setViewPadding(R.id.widgetContent, pad, 0, pad, 0)
             views.setTextViewTextSize(R.id.widgetResin, TypedValue.COMPLEX_UNIT_SP, if (tight) 14f else 16f)
             views.setTextViewTextSize(R.id.widgetFull, TypedValue.COMPLEX_UNIT_SP, if (tight) 10f else 10.5f)
             views.setTextViewTextSize(R.id.widgetCoinSmallValue, TypedValue.COMPLEX_UNIT_SP, if (tight) 13f else 15f)
@@ -59,14 +65,58 @@ class ResinWidget : AppWidgetProvider() {
             return text
         }
 
+        /** 위젯마다 고른 배경 불투명도(%, 10 단위). 위젯을 길게 눌러 '설정'에서 바꾼다. 기본은 불투명. */
+        fun opacity(context: Context, id: Int) = widgetPrefs(context).getInt("resin_opacity_$id", 100)
+
+        fun setOpacity(context: Context, id: Int, percent: Int) =
+            widgetPrefs(context).edit().putInt("resin_opacity_$id", percent.coerceIn(0, 100)).apply()
+
+        private fun widgetPrefs(context: Context) = context.getSharedPreferences("widgets", Context.MODE_PRIVATE)
+
+        /** 배경 불투명도와 게임 아이콘(받아 둔 것만). 미리보기(설정 화면)와 위젯이 같이 쓴다. */
+        internal fun applyLook(context: Context, views: RemoteViews, opacityPercent: Int) {
+            views.setInt(R.id.widgetBg, "setImageAlpha", opacityPercent * 255 / 100)
+            Lobby.cachedWikiItemIcon(context, Lobby.WIKI_ITEM_RESIN)?.let {
+                views.setImageViewBitmap(R.id.widgetIcon, it)
+                views.setImageViewBitmap(R.id.widgetIconSmall, it)
+            }
+            Lobby.cachedWikiItemIcon(context, Lobby.WIKI_ITEM_REALM_CURRENCY)?.let { views.setImageViewBitmap(R.id.widgetCoinIcon, it) }
+        }
+
+        /** 게임 아이콘을 아직 안 받았으면 한 번 받아 두고 위젯을 다시 그린다(실패하면 직접 그린 아이콘 그대로). */
+        @Volatile private var fetchingArt = false
+
+        private fun fetchArtOnce(context: Context) {
+            if (fetchingArt || !Lobby.officialArtAllowed(context)) return
+            if (Lobby.cachedWikiItemIcon(context, Lobby.WIKI_ITEM_RESIN) != null &&
+                Lobby.cachedWikiItemIcon(context, Lobby.WIKI_ITEM_REALM_CURRENCY) != null) return
+            fetchingArt = true
+            val app = context.applicationContext ?: context
+            Thread {
+                val got = listOf(Lobby.WIKI_ITEM_RESIN, Lobby.WIKI_ITEM_REALM_CURRENCY).map { Lobby.wikiItemIcon(app, it) != null }
+                if (got.any { it }) updateAll(app)
+                // 받지 못했으면 다음에 앱이 다시 그릴 때(프로세스가 새로 뜰 때) 또 해 본다.
+            }.start()
+        }
+
         fun updateAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context) ?: return
             for (id in manager.getAppWidgetIds(ComponentName(context, ResinWidget::class.java))) update(context, manager, id)
         }
 
         private fun update(context: Context, manager: AppWidgetManager, id: Int) {
+            fetchArtOnce(context)
+            manager.updateAppWidget(id, build(context, widthDp(manager, id), opacity(context, id)))
+        }
+
+        /** 위젯 폭(dp). 홈 화면이 알려 주지 않으면 0(작은 크기로 그린다). */
+        internal fun widthDp(manager: AppWidgetManager, id: Int) =
+            manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+
+        /** 위젯 한 개의 모양. 설정 화면의 미리보기도 이것으로 그린다. */
+        internal fun build(context: Context, widthDp: Int, opacityPercent: Int): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_resin)
-            val widthDp = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+            applyLook(context, views, opacityPercent)
             val store = AppSettings(context).current()
             val note = store?.note
             if (note == null) {
@@ -87,7 +137,7 @@ class ResinWidget : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             views.setOnClickPendingIntent(android.R.id.background, open)
-            manager.updateAppWidget(id, views)
+            return views
         }
     }
 }

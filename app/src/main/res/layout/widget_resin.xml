@@ -3,11 +3,24 @@
   홈 화면 레진 위젯. ResinWidget이 폭을 보고 정한다.
   작게(2칸): 레진 아이콘 없이 레진 + 주전자 동전(글자도 조금 작게). 넓게 늘리면 아이콘과 파견·주전자·의뢰.
 -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background"
     android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <!-- 바탕은 그림으로 깐다: 위젯 설정의 '배경 불투명도'를 RemoteViews로 바꿀 수 있게(setImageAlpha). -->
+    <ImageView
+        android:id="@+id/widgetBg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/bg_widget" />
+
+<LinearLayout
+    android:id="@+id/widgetContent"
+    android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_widget"
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:paddingStart="14dp"
@@ -183,3 +196,4 @@
 
     </LinearLayout>
 </LinearLayout>
+</FrameLayout>

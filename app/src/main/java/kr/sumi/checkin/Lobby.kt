@@ -156,6 +156,34 @@ object Lobby {
         }
     }
 
+    // ---------- 위키 아이템 그림(레진·선계 화폐 등, 출석 달력에 없는 것) ----------
+
+    /** 호요랩 위키 항목 번호: 퓨어 레진(Original Resin), 선계 화폐(Realm Currency). */
+    const val WIKI_ITEM_RESIN = "2970"
+    const val WIKI_ITEM_REALM_CURRENCY = "3678"
+
+    /** 받아 둔 위키 아이템 그림만(받지 않는다). 공식 그림이 꺼져 있거나 아직 없으면 null. */
+    fun cachedWikiItemIcon(context: Context, entryId: String): Bitmap? =
+        prefs(context).getString("wiki_item_$entryId", null)?.let { cachedItemIcon(context, it) }
+
+    /**
+     * 위키 항목의 그림 주소를 찾아(7일 동안 기억) 그림을 받아 둔다. 네트워크라 배경 스레드에서.
+     * 공식 그림이 꺼져 있거나 받지 못하면 null(부르는 쪽은 직접 그린 아이콘을 쓴다).
+     */
+    fun wikiItemIcon(context: Context, entryId: String): Bitmap? {
+        if (!officialArtAllowed(context)) return null
+        val p = prefs(context)
+        val known = p.getString("wiki_item_$entryId", null)
+        val url = known?.takeIf { System.currentTimeMillis() - p.getLong("wiki_item_${entryId}_at", 0) < 7 * DAY_MS } ?: try {
+            JSONObject(get(WIKI_PAGE + entryId)).optJSONObject("data")?.optJSONObject("page")?.optString("icon_url")
+                ?.takeIf { it.startsWith("https://") }
+                ?.also { p.edit().putString("wiki_item_$entryId", it).putLong("wiki_item_${entryId}_at", System.currentTimeMillis()).apply() }
+        } catch (e: Exception) {
+            null
+        } ?: known ?: return null
+        return itemIcon(context, url)
+    }
+
     /** 호요랩 출석 보상 아이템 그림(작은 PNG)을 받아 임시 저장 공간에 둔다. 네트워크라 배경 스레드에서. */
     fun itemIcon(context: Context, url: String): Bitmap? {
         cachedItemIcon(context, url)?.let { return it }
