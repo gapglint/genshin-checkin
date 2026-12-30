@@ -21,6 +21,16 @@
         android:importantForAccessibility="no"
         android:src="@drawable/ic_item_resin" />
 
+    <!-- 작은 크기의 레진 아이콘(크기는 RemoteViews로 바꿀 수 없어 따로 둔다). -->
+    <ImageView
+        android:id="@+id/widgetIconSmall"
+        android:layout_width="16dp"
+        android:layout_height="16dp"
+        android:layout_marginEnd="5dp"
+        android:importantForAccessibility="no"
+        android:src="@drawable/ic_item_resin"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/widgetResinColumn"
         android:layout_width="0dp"
@@ -58,6 +68,16 @@
         android:orientation="vertical"
         android:visibility="gone">
 
+        <TextView
+            android:id="@+id/widgetCoinSmallValue"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:textColor="@color/ink"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <!-- 아이콘은 아래 이름 줄에(숫자 줄보다 짧아 폭을 덜 쓴다). -->
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -66,29 +86,20 @@
 
             <ImageView
                 android:id="@+id/widgetCoinIcon"
-                android:layout_width="14dp"
-                android:layout_height="14dp"
+                android:layout_width="12dp"
+                android:layout_height="12dp"
+                android:layout_marginEnd="2dp"
                 android:importantForAccessibility="no"
                 android:src="@drawable/ic_note_teapot" />
 
             <TextView
-                android:id="@+id/widgetCoinSmallValue"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:paddingStart="3dp"
                 android:maxLines="1"
-                android:textColor="@color/ink"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                android:text="@string/home_widget_teapot"
+                android:textColor="@color/ink_muted"
+                android:textSize="11sp" />
         </LinearLayout>
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:maxLines="1"
-            android:text="@string/home_widget_teapot"
-            android:textColor="@color/ink_muted"
-            android:textSize="11sp" />
     </LinearLayout>
 
     <LinearLayout
