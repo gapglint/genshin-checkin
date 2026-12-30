@@ -83,7 +83,7 @@ class RewardHistoryActivity : Activity() {
                     status = resources.getQuantityString(R.plurals.home_history_status, total, "%,d".format(total))
                     // 이번 달 합계가 맞도록, 받아 온 목록이 아직 이번 달에서 끝나면 한 페이지 더 받는다.
                     val month = ServerClock.today().toString().take(7)
-                    if (entries.size < total && entries.last().date.startsWith(month) && page < 3) {
+                    if (pageEntries.isNotEmpty() && RewardHistory.needsMorePages(entries, total, month, page)) {
                         screen.root.post { loadPage() }
                     }
                 }.onFailure {

@@ -15,12 +15,27 @@ data class RewardEntry(val key: String, val name: String, val count: Int, val da
  */
 object RewardHistory {
     const val PAGE_SIZE = 20
+    /**
+     * 이번 달 합계를 낼 때 받아 볼 최대 쪽 수. 호요랩은 page_size를 20으로 보내도 한 쪽에 10건씩만 줘서,
+     * 한 달(31일 + 보충)을 다 받으려면 4~5쪽이 든다.
+     */
+    const val MONTH_PAGES = 5
+
+    /** 호요랩 아이템 이름의 줄바꿈 없는 공백(예: '영웅의\u00A0경험')을 보통 공백으로(리딤 보상 이름과 같은 아이템으로 합치게). */
+    fun itemName(raw: String) = raw.replace('\u00A0', ' ').trim()
+
+    /**
+     * 이번 달 합계를 위해 다음 쪽을 더 받아야 하는지. 받은 것이 전체([total])보다 적고, 마지막 항목이 아직 이번 달이면.
+     * 쪽 크기는 호요랩이 정하므로 '한 쪽이 꽉 찼는지'로 판단하지 않는다.
+     */
+    fun needsMorePages(entries: List<RewardEntry>, total: Int, month: String, pages: Int) =
+        pages < MONTH_PAGES && entries.size < total && entries.lastOrNull()?.date?.startsWith(month) == true
 
     /** 출석 보상 기록 응답을 보상 목록으로. created_at은 '날짜 시각' 문자열이거나 초 단위 숫자다. */
     fun parseAwards(json: JSONObject): List<RewardEntry> {
         val array = json.optJSONObject("data")?.optJSONArray("list") ?: return emptyList()
         return (0 until array.length()).map { array.getJSONObject(it) }.map {
-            val name = it.optString("name")
+            val name = itemName(it.optString("name"))
             val count = it.optInt("cnt")
             val created = it.optString("created_at")
             RewardEntry(it.optString("id").ifEmpty { "$created|$name|$count" }, name, count, dateOf(created), it.optString("img"))

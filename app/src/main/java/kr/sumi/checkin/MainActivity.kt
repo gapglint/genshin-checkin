@@ -1667,8 +1667,8 @@ class MainActivity : Activity() {
             val month = ServerClock.today().toString().take(7)
             val entries = mutableListOf<RewardEntry>()
             val error = try {
-                // 이번 달 합계가 맞도록, 받아 온 목록이 아직 이번 달에서 끝나면 더 받는다(최대 3쪽).
-                for (page in 1..3) {
+                // 이번 달 합계가 맞도록, 받아 온 목록이 아직 이번 달에서 끝나면 더 받는다.
+                for (page in 1..RewardHistory.MONTH_PAGES) {
                     val json = CheckInClient(cookie).awardHistory(page, RewardHistory.PAGE_SIZE)
                     if (json.optInt("retcode", -1) in CheckInClient.NOT_LOGGED_IN) throw IOException(getString(R.string.main_relogin_needed))
                     val got = RewardHistory.parseAwards(json)
@@ -1678,7 +1678,9 @@ class MainActivity : Activity() {
                         store.historyUnseen = 0
                     }
                     entries += got
-                    if (got.size < RewardHistory.PAGE_SIZE || got.lastOrNull()?.date?.startsWith(month) != true) break
+                    val total = json.optJSONObject("data")?.optInt("total") ?: entries.size
+                    if (got.isEmpty() || !RewardHistory.needsMorePages(entries, total, month, page)) break
+                    Thread.sleep(CheckInClient.REQUEST_GAP_MS)
                 }
                 null
             } catch (e: Exception) { // 네트워크·응답 형식 오류

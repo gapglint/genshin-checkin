@@ -146,6 +146,46 @@ class RewardHistoryTest {
         assertEquals(1, s.unknownCodes)
     }
 
+    /** 12월 출석 달력 순서(호요랩 실제 값). 4·11·18일째가 원석 20. */
+    private val december = listOf("모험가의\u00A0경험" to 3, "정제용\u00A0광물" to 3, "모라" to 5000, "원석" to 20, "달콤달콤 닭고기 스튜" to 3,
+        "모험가의\u00A0경험" to 2, "모라" to 8000, "모험가의\u00A0경험" to 3, "정제용\u00A0광물" to 3, "모라" to 5000, "원석" to 20, "무완자 튀김" to 3,
+        "모험가의\u00A0경험" to 2, "모라" to 8000, "모험가의\u00A0경험" to 5, "정제용\u00A0광물" to 5, "모라" to 5000, "원석" to 20, "어부 토스트" to 3,
+        "모험가의\u00A0경험" to 3, "모라" to 8000, "모험가의\u00A0경험" to 5, "정제용\u00A0광물" to 5, "모라" to 5000, "영웅의\u00A0경험" to 3, "행인두부" to 3,
+        "모험가의\u00A0경험" to 3, "영웅의\u00A0경험" to 3, "모라" to 5000)
+
+    /** 12월 1일부터 29일까지 매일 출석한 기록(최신순), 호요랩처럼 한 쪽에 10건씩. */
+    private fun decemberPage(page: Int): JSONObject {
+        val newestFirst = december.mapIndexed { i, (name, cnt) -> Triple(i + 1, name, cnt) }.reversed()
+        val list = newestFirst.drop((page - 1) * 10).take(10).joinToString(",") { (day, name, cnt) ->
+            """{"id":"$day","name":"$name","cnt":$cnt,"created_at":"2026-12-${"%02d".format(day)} 00:10:00"}"""
+        }
+        return JSONObject("""{"retcode":0,"data":{"total":412,"list":[$list]}}""")
+    }
+
+    @Test fun monthTotalsReadEveryPageEvenWhenPagesHoldTen() {
+        val entries = mutableListOf<RewardEntry>()
+        for (page in 1..RewardHistory.MONTH_PAGES) {
+            val json = decemberPage(page)
+            val got = RewardHistory.parseAwards(json)
+            entries += got
+            if (got.isEmpty() || !RewardHistory.needsMorePages(entries, json.getJSONObject("data").getInt("total"), "2026-12", page)) break
+        }
+        // 예전에는 첫 쪽(10건, 20~29일째)만 읽어 원석 0, 모라 18,000이 됐다.
+        val s = RewardHistory.monthSummary(entries, emptyList(), "2026-12")
+        assertEquals(29, s.attendance)
+        assertEquals(60, s.primogems)
+        assertEquals(49000, s.mora)
+    }
+
+    @Test fun nonBreakingSpacesMergeWithRedeemItemNames() {
+        assertEquals("영웅의 경험", RewardHistory.itemName("영웅의\u00A0경험"))
+        val entry = RewardHistory.parseAwards(JSONObject("""{"data":{"list":[{"id":"1","name":"영웅의\u00A0경험","cnt":3,"created_at":"2026-12-25 00:10:00"}]}}"""))
+        val code = RedeemedCode("TSARITSA", java.time.LocalDate.of(2026, 12, 29).atTime(12, 0).atZone(ServerClock.ZONE).toInstant().toEpochMilli(), "Hero's Wit*2")
+        val s = RewardHistory.monthSummary(entry, listOf(code), "2026-12")
+        assertEquals(listOf("영웅의 경험" to 5), s.totals)
+        assertEquals("모험가의 경험", CheckInCalendar.parseAwards(JSONObject("""{"data":{"awards":[{"name":"모험가의\u00A0경험","cnt":3}]}}"""))[0].name)
+    }
+
     @Test fun totalsPutPrimogemFirstAndFormat() {
         val totals = RewardHistory.totals(listOf("모라" to 5000, "원석" to 20, "모라" to 5000, "영웅의 경험" to 2, "원석" to 40))
         assertEquals(listOf("원석" to 60, "모라" to 10000, "영웅의 경험" to 2), totals)
