@@ -1,8 +1,7 @@
-0.17 preview (testers)
-• English and Japanese; pick the app language in Settings > Language
-• New settings: setup ring, account card, notification switches
-• New style screen: big preview with Character, Background and Voice tabs
-• Home: big numbers for codes and this month's Primogems, game item art in the calendar and history
-• Reward history: month buttons
-• Lobby: the bubble avoids the face; check-in menu and make-up section
-• Fixed a crash when the screen is rebuilt (dark mode switch)
+0.18 preview (testers)
+• Reward history: monthly totals include redeem codes and every check-in of the month
+• Resin widget: teapot coins in the small size, in-game icons, long-press for background opacity
+• Login cookie stored encrypted with a device key (Android Keystore)
+• Lobby: character shows in landscape; the speech bubble fades after a moment
+• Lobby menus: game item art in today, history and code rows; readable code rewards
+• Codes with unknown rewards use a gift icon
