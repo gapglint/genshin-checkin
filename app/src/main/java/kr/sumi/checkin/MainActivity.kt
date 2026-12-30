@@ -316,6 +316,7 @@ class MainActivity : Activity() {
         voiceRequest++ // 받는 중이던 음성은 앱을 떠난 뒤에 재생하지 않는다
         voicePlayer?.release()
         voicePlayer = null
+        lobby?.voicePlaying(false, ended = false)
         // 계정을 바꿨거나 메모를 새로 받았을 수 있으니 홈 화면 위젯도 맞춘다.
         AppWidgets.updateAll(this)
     }
@@ -393,6 +394,9 @@ class MainActivity : Activity() {
             runOnUiThread {
                 loadingCalendar = false
                 refresh()
+                // 열려 있는 출석 메뉴도 새 달력(받은 칸·아이템 그림)으로 다시 그린다.
+                val checkInTitle = getString(R.string.main_card_check_in)
+                lobbyMenus.filterIsInstance<LobbyMenu>().filter { it.title == checkInTitle }.forEach { it.rebuild?.invoke() }
             }
         }.start()
     }
@@ -1288,7 +1292,8 @@ class MainActivity : Activity() {
         view.visibility = View.VISIBLE
         // 이름·대사·메뉴 제목용 글꼴(구글 글꼴 제공자에서 한 번 받는다. 받으면 다시 그린다).
         LobbyFont.load(this) { refresh() }
-        val width = resources.displayMetrics.widthPixels
+        // 세로 화면 폭 기준으로 읽는다(가로 화면은 그림을 높이에 맞춰 더 작게 그린다). 가로 폭으로 읽으면 세로 그림이 몇 배로 커진다.
+        val width = minOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
         // 배경 그림: 방식·최애·스위치·사진이 바뀌었을 때만 다시 읽는다. 공식 그림이 아직 없으면 받아 온다.
         val key = listOf(settings.lobbyBackground, fav.name, Lobby.officialArtAllowed(this), Lobby.photoFile(this).lastModified()).joinToString("|")
         if (key != lobbyArtKey) {
@@ -1326,6 +1331,8 @@ class MainActivity : Activity() {
         // 로비가 앞에 보일 때만(메뉴·다른 화면 위에서는 아니고).
         greetingToPlay?.let { line ->
             greetingToPlay = null
+            // 새 인사는 말풍선을 다시 띄운다(잠깐 보였다가 사라진다).
+            view.showBubble()
             if (lobbyMenus.isEmpty() && Lobby.officialVoicesAllowed(this)) {
                 playVoice(line.audioFor(settings.voiceLanguage), "${fav.name}|${settings.voiceLanguage}")
             }
@@ -1436,6 +1443,7 @@ class MainActivity : Activity() {
             lobbyLine = line
             lobbyLineKey = "tap"
             refresh()
+            lobby?.showBubble()
             playVoice(line.audioFor(settings.voiceLanguage), "${fav.name}|${settings.voiceLanguage}")
         }
         override fun onAccount() {
@@ -1468,6 +1476,7 @@ class MainActivity : Activity() {
         val theme = LobbyTheme(getColor(Lobby.elementColorRes(fav.element)))
         val menu = LobbyMenu(this, title, theme, lobbyBust, fav.name, fav.element) { closeLobbyMenu() }
         menu.build()
+        menu.rebuild = { menu.body.removeAllViews(); menu.build() }
         val root = screen.root as android.widget.FrameLayout
         root.addView(menu, root.indexOfChild(screen.settingsPanel), android.widget.FrameLayout.LayoutParams(-1, -1))
         applySystemBarInsets(menu)
@@ -1547,6 +1556,7 @@ class MainActivity : Activity() {
     private fun playVoice(url: String?, owner: String) {
         voicePlayer?.release()
         voicePlayer = null
+        lobby?.voicePlaying(false, ended = false)
         val request = ++voiceRequest
         if (url == null) return
         Thread {
@@ -1560,9 +1570,9 @@ class MainActivity : Activity() {
         voicePlayer = android.media.MediaPlayer().apply {
             setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
                 .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
-            setOnPreparedListener { it.start() }
-            setOnCompletionListener { it.release(); if (voicePlayer === it) voicePlayer = null }
-            setOnErrorListener { mp, _, _ -> mp.release(); if (voicePlayer === mp) voicePlayer = null; true }
+            setOnPreparedListener { it.start(); lobby?.voicePlaying(true) }
+            setOnCompletionListener { it.release(); if (voicePlayer === it) { voicePlayer = null; lobby?.voicePlaying(false) } }
+            setOnErrorListener { mp, _, _ -> mp.release(); if (voicePlayer === mp) { voicePlayer = null; lobby?.voicePlaying(false) }; true }
             try { setDataSource(path); prepareAsync() } catch (e: Exception) { release(); voicePlayer = null }
         }
     }
@@ -1605,7 +1615,10 @@ class MainActivity : Activity() {
         }
         card {
             head(getString(R.string.main_today_cap))
-            row(ItemIcons.of(store.lastReward), getString(if (signed) R.string.main_signed_done else R.string.main_dock_waiting), if (signed) store.lastReward else null)
+            // 오늘 받은 칸의 게임 아이템 그림(누적 출석 일수째 칸). 아직이면 다음에 받을 칸.
+            val todaySlot = slots.getOrNull(if (signed) total - 1 else total)
+            row(ItemIcons.of(store.lastReward), getString(if (signed) R.string.main_signed_done else R.string.main_dock_waiting), if (signed) store.lastReward else null,
+                art = todaySlot?.icon)
             settings.nextRunAt.takeIf { it > 0 }?.let { row(R.drawable.ic_calendar, getString(R.string.main_next_auto), describeNextRun(it)) }
             row(R.drawable.ic_check_badge, getString(R.string.main_open_check_in_page_link)) { startActivity(LoginActivity.checkInPageIntent(this@MainActivity, store.accountId)) }
         }
@@ -1654,8 +1667,8 @@ class MainActivity : Activity() {
             val month = ServerClock.today().toString().take(7)
             val entries = mutableListOf<RewardEntry>()
             val error = try {
-                // 이번 달 합계가 맞도록, 받아 온 목록이 아직 이번 달에서 끝나면 더 받는다(최대 3쪽).
-                for (page in 1..3) {
+                // 이번 달 합계가 맞도록, 받아 온 목록이 아직 이번 달에서 끝나면 더 받는다.
+                for (page in 1..RewardHistory.MONTH_PAGES) {
                     val json = CheckInClient(cookie).awardHistory(page, RewardHistory.PAGE_SIZE)
                     if (json.optInt("retcode", -1) in CheckInClient.NOT_LOGGED_IN) throw IOException(getString(R.string.main_relogin_needed))
                     val got = RewardHistory.parseAwards(json)
@@ -1665,7 +1678,9 @@ class MainActivity : Activity() {
                         store.historyUnseen = 0
                     }
                     entries += got
-                    if (got.size < RewardHistory.PAGE_SIZE || got.lastOrNull()?.date?.startsWith(month) != true) break
+                    val total = json.optJSONObject("data")?.optInt("total") ?: entries.size
+                    if (got.isEmpty() || !RewardHistory.needsMorePages(entries, total, month, page)) break
+                    Thread.sleep(CheckInClient.REQUEST_GAP_MS)
                 }
                 null
             } catch (e: Exception) { // 네트워크·응답 형식 오류
@@ -1683,31 +1698,34 @@ class MainActivity : Activity() {
     private fun LobbyMenu.historyBody(store: Store, entries: List<RewardEntry>?, error: String?) {
         val month = ServerClock.today().toString().take(7)
         val thisMonth = entries.orEmpty().filter { it.date.startsWith(month) }
-        val totals = RewardHistory.totals(thisMonth.map { it.name to it.count })
-        fun sum(kind: (String) -> Boolean) = totals.filter { kind(it.first) }.sumOf { it.second }
+        // 출석·보충 + 이 앱으로 받은 리딤 코드(카드형 보상 내역 화면과 같은 합계).
+        val summary = RewardHistory.monthSummary(thisMonth, store.redeemLog, month)
         card {
             head(month.takeLast(2).toInt().let { getString(R.string.main_month_rewards, it, monthName(it)) })
             when {
                 entries == null -> line(getString(R.string.main_loading))
                 error != null -> line(error)
-                else -> iconStats(
-                    Triple(R.drawable.ic_item_primogem, "%,d".format(sum(ItemIcons::isPrimogem)), getString(R.string.main_primogems)),
-                    Triple(R.drawable.ic_item_mora, "%,d".format(sum(ItemIcons::isMora)), getString(R.string.main_mora)),
-                    totals.count { !ItemIcons.isPrimogem(it.first) && !ItemIcons.isMora(it.first) }.let { kinds ->
-                        Triple(R.drawable.ic_item_gift, resources.getQuantityString(R.plurals.main_item_kinds, kinds, kinds), getString(R.string.main_other_items))
-                    },
-                )
+                else -> {
+                    iconStats(
+                        Triple(R.drawable.ic_item_primogem, "%,d".format(summary.primogems), getString(R.string.main_primogems)),
+                        Triple(R.drawable.ic_item_mora, "%,d".format(summary.mora), getString(R.string.main_mora)),
+                        summary.otherKinds.let { kinds ->
+                            Triple(R.drawable.ic_item_gift, resources.getQuantityString(R.plurals.main_item_kinds, kinds, kinds), getString(R.string.main_other_items))
+                        },
+                    )
+                    if (summary.unknownCodes > 0) line(resources.getQuantityString(R.plurals.home_history_unknown, summary.unknownCodes, summary.unknownCodes))
+                }
             }
         }
         card {
             head(getString(R.string.main_card_tiles))
             val log = store.redeemLog
             if (log.isEmpty()) row(R.drawable.ic_item_gift, getString(R.string.main_no_codes))
-            for (r in log.take(10)) row(ItemIcons.of(r.reward), r.code, listOfNotNull(r.reward, DateFormat.format("M/d", Date(r.at)).toString()).joinToString(" · "))
+            for (r in log.take(10)) codeLine(store, r).let { (icon, right, art) -> row(icon, r.code, right, art = art) }
         }
         if (thisMonth.isNotEmpty()) card {
             head(getString(R.string.main_month_history, RewardHistory.monthLabel(month)))
-            for (e in thisMonth) row(ItemIcons.of(e.name), "${e.name} ×${"%,d".format(e.count)}", RewardHistory.dayLabel(e.date))
+            for (e in thisMonth) row(ItemIcons.of(e.name), "${e.name} ×${"%,d".format(e.count)}", RewardHistory.dayLabel(e.date), art = e.icon)
         }
         card {
             row(R.drawable.ic_item_book, getString(R.string.main_older_history)) {
@@ -1716,12 +1734,26 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * 받은 리딤 코드 한 줄의 아이콘·오른쪽 글자·게임 그림: '대표 보상 외 N종 · 날짜'. 위키의 날것 보상 글(Mora*10000;...)은 아이템 이름으로 바꾼다.
+     * 그림은 대표 보상의 게임 아이템 그림(출석 달력에 같은 아이템이 있으면 그 주소), 없으면 앱 아이콘만.
+     */
+    private fun codeLine(store: Store, r: RedeemedCode): Triple<Int, String, String?> {
+        val items = RewardHistory.totals(r.reward?.let { Redeem.rewardItems(it) }.orEmpty())
+        val first = items.firstOrNull()?.first
+        val art = first?.let { name -> store.calendarAwards.firstOrNull { it.name == name }?.icon?.takeIf { it.isNotEmpty() } }
+        val right = listOfNotNull(RewardHistory.formatTotals(items, max = 1), DateFormat.format("M/d", Date(r.at)).toString()).joinToString(" · ")
+        // 보상을 모르는 코드는 선물 상자(원석을 받은 것처럼 보이지 않게, 카드형 보상 내역 화면과 같이).
+        return Triple(first?.let { ItemIcons.of(it) } ?: R.drawable.ic_item_gift, right, art)
+    }
+
     private fun LobbyMenu.redeemMenu() {
         val store = store ?: return
         card {
             head(getString(R.string.main_history))
             row(R.drawable.ic_item_primogem, getString(R.string.main_view_month_rewards),
-                store.historyUnseen.takeIf { it > 0 }?.let { resources.getQuantityString(R.plurals.main_new_rewards, it, it) }) {
+                store.historyUnseen.takeIf { it > 0 }?.let { resources.getQuantityString(R.plurals.main_new_rewards, it, it) },
+                art = store.calendarAwards.firstOrNull { ItemIcons.isPrimogem(it.name) }?.icon) {
                 openHistoryMenu()
             }
         }
@@ -1729,7 +1761,7 @@ class MainActivity : Activity() {
             head(getString(R.string.main_recent_codes))
             val log = store.redeemLog.take(5)
             if (log.isEmpty()) row(R.drawable.ic_item_gift, getString(R.string.main_no_codes))
-            for (r in log) row(ItemIcons.of(r.reward), r.code, listOfNotNull(r.reward, DateFormat.format("M/d", Date(r.at)).toString()).joinToString(" · "))
+            for (r in log) codeLine(store, r).let { (icon, right, art) -> row(icon, r.code, right, art = art) }
             store.lastRedeemSummary?.let {
                 line(getString(R.string.main_redeem_checked, DateFormat.format(getString(R.string.main_fmt_date_time), Date(store.lastRedeemAt)).toString(), it.substringBefore(":")))
             }

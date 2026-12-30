@@ -97,6 +97,8 @@ class LobbyView(context: Context) : FrameLayout(context) {
         const val MENU_CARDS = "cards"
         const val MENU_CHECKIN = "checkin"
         const val MENU_DECORATE = "decorate"
+        /** 음성이 끝나고 말풍선이 사라지기까지. */
+        private const val VOICE_TAIL_MS = 2500L
     }
 
     /** 눌렀을 때 살짝 위로 들썩였다 돌아온다(애니메이션을 끈 기기에서는 그대로). */
@@ -117,8 +119,44 @@ class LobbyView(context: Context) : FrameLayout(context) {
     private var lastBind: (() -> Unit)? = null
     /** '전체 보기'로 펼친 긴 대사. */
     private var expandedQuote: String? = null
-    /** ✕로 말풍선을 닫았는지. 캐릭터를 누르면 다시 연다. */
+    /** ✕로 닫았거나 저절로 사라졌는지. 캐릭터를 누르면 다시 연다(다른 대사로). */
     private var bubbleHidden = false
+
+    // 말풍선은 잠깐 보였다가 사라져 캐릭터를 온전히 보여 준다: 음성이 있으면 끝나고 조금 뒤, 없으면 글 길이만큼 읽을 시간 뒤.
+    // '전체 보기'로 펼쳐 읽는 중에는 사라지지 않는다.
+    private var bubbleView: View? = null
+    private var bubbleText = ""
+    private var voiceOn = false
+    private val autoHide = Runnable {
+        val v = bubbleView
+        if (bubbleHidden || voiceOn || expandedQuote != null || v == null) return@Runnable
+        v.animate().alpha(0f).setDuration(350).withEndAction { bubbleHidden = true; lastBind?.invoke() }.start()
+    }
+
+    private fun readTimeMs() = (3500L + 70L * bubbleText.length).coerceIn(5000L, 12000L)
+
+    private fun scheduleHide(delay: Long) {
+        removeCallbacks(autoHide)
+        postDelayed(autoHide, delay)
+    }
+
+    /** 새 대사(앱을 켰을 때의 인사, 눌러서 고른 대사)를 띄운다. 음성이 없으면 읽을 시간 뒤에 사라진다. */
+    fun showBubble() {
+        bubbleHidden = false
+        lastBind?.invoke()
+        if (!voiceOn) scheduleHide(readTimeMs())
+    }
+
+    /**
+     * 대사 음성 재생 시작·끝. 들리는 동안은 말풍선을 보이고, 끝나면([ended]) 조금 뒤 사라진다.
+     * 다른 음성으로 바꾸려고 멈춘 것이면(ended = false) 읽을 시간만큼 기다린다(새 음성을 받는 사이 사라지지 않게).
+     */
+    fun voicePlaying(on: Boolean, ended: Boolean = true) {
+        voiceOn = on
+        removeCallbacks(autoHide)
+        if (on) { if (bubbleHidden) { bubbleHidden = false; lastBind?.invoke() } }
+        else if (!bubbleHidden) scheduleHide(if (ended) VOICE_TAIL_MS else readTimeMs())
+    }
 
     init {
         isClickable = true
@@ -159,7 +197,8 @@ class LobbyView(context: Context) : FrameLayout(context) {
      */
     private fun bubbleTop(bubble: View, face: android.graphics.RectF?, art: Bitmap?, w: Int, h: Int): Int {
         val top = insetTop + dp(68)
-        if (face == null || art == null || w <= 0) return top
+        // 가로 화면은 말풍선이 그림 옆에 있어 얼굴과 겹치지 않는다.
+        if (face == null || art == null || w <= 0 || w > h) return top
         val imgH = w * art.height / art.width
         bubble.measure(MeasureSpec.makeMeasureSpec(w - dp(16 + 86), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
         val bw = bubble.measuredWidth
@@ -179,6 +218,7 @@ class LobbyView(context: Context) : FrameLayout(context) {
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(autoHide)
         breathing?.cancel()
         super.onDetachedFromWindow()
     }
@@ -191,13 +231,19 @@ class LobbyView(context: Context) : FrameLayout(context) {
         setBackgroundColor(t.dark)
         val w = width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
         val h = height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        // 가로 화면: 세로 그림을 화면 높이에 맞춰 가운데에 두고, 이름표·패널은 왼쪽, 말풍선은 그림 오른쪽, 메뉴는 끝에.
+        // (폭에 맞추면 그림이 화면의 몇 배로 길어져 얼굴이 아래 패널 밑에 깔린다.)
+        val land = w > h
+        val panelW = if (land) minOf((w * 0.42f).toInt(), dp(400)) else w
         // 오른쪽 메뉴는 남는 높이에 맞춰 크기·간격·이름표를 고른다(이름표·아래 패널과 겹치지 않게).
         val top = insetTop / resources.displayMetrics.density
         val hDp = (h - insetTop - insetBottom) / resources.displayMetrics.density
-        val menuTop = (if (hDp < 720) 112 else 136) + top.toInt()
-        val room = hDp - menuTop - 290 // 아래 이름표·패널·출처 몫
+        val menuTop = (if (land) 64 else if (hDp < 720) 112 else 136) + top.toInt()
+        val room = hDp - menuTop - if (land) 24 else 290 // 아래 이름표·패널·출처 몫(가로는 패널이 왼쪽이라 없다)
         // (아이콘 크기, 간격, 이름 보이기) 중 메뉴 5개가 들어가는 가장 큰 것
-        val (iconSize, gap, labels) = listOf(Triple(46, 10, true), Triple(40, 6, true), Triple(38, 4, false), Triple(32, 3, false))
+        // 가로 화면은 높이가 낮아 이름표를 지키려고 간격을 줄인 크기를 먼저 본다.
+        val (iconSize, gap, labels) = (if (land) listOf(Triple(40, 3, true)) else emptyList())
+            .plus(listOf(Triple(46, 10, true), Triple(40, 6, true), Triple(38, 4, false), Triple(32, 3, false)))
             .firstOrNull { (s, g, l) -> 5 * (s + 2 + g + if (l) 15 else 0) <= room } ?: Triple(30, 2, false)
 
         // 배경: 그림은 화면 폭에 맞춰 위에, 없으면 원소 무늬
@@ -205,18 +251,27 @@ class LobbyView(context: Context) : FrameLayout(context) {
         val hadArt = shownArt
         shownArt = art
         if (art != null) {
-            val imgH = w * art.height / art.width
+            // 세로 화면은 폭에 맞춘다. 가로 화면은 높이에 맞추고, 그래도 폭이 모자라면(가로 사진) 가운데를 잘라 채운다.
+            val imgW = if (land) h * art.width / art.height else w
+            val imgH = if (land) h else w * art.height / art.width
+            val imgLeft = (w - imgW) / 2
             // 캐릭터를 누르면 말풍선을 누른 것처럼 다른 대사(음성). 살짝 들썩여 반응한다. 화면 읽기는 말풍선으로 같은 일을 한다.
             val image = ImageView(context).apply {
                 setImageBitmap(art); scaleType = ImageView.ScaleType.FIT_XY; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                 setOnClickListener { hop(this); bubbleHidden = false; actions.onBubble() }
             }
-            addView(image, LayoutParams(MATCH_PARENT, imgH))
-            artBottom = minOf(imgH, (h * 0.76f).toInt())
+            addView(image, LayoutParams(imgW, imgH).apply { leftMargin = maxOf(imgLeft, 0) })
+            if (imgLeft < 0) image.translationX = imgLeft.toFloat()
+            // 가로 화면에서 그림 좌우 끝을 배경색으로 잇는다.
+            if (land && imgLeft > 0) for (left in listOf(true, false)) addView(View(context).apply {
+                background = GradientDrawable(if (left) GradientDrawable.Orientation.RIGHT_LEFT else GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(LobbyTheme.alpha(t.dark, 0), t.dark))
+            }, LayoutParams(dp(56), MATCH_PARENT).apply { leftMargin = if (left) imgLeft else imgLeft + imgW - dp(56) })
+            artBottom = if (land) h else minOf(imgH, (h * 0.76f).toInt())
             // 새 그림이면 부드럽게 나타나고, 그림은 숨 쉬듯 아주 천천히 커졌다 작아진다.
             // 무늬로 그려 두었다가 그림이 도착했을 때만 서서히(처음부터 있던 그림은 바로).
             if (bound && hadArt == null) { image.alpha = 0f; image.animate().alpha(1f).setDuration(400).start() }
-            image.pivotX = w / 2f
+            image.pivotX = imgW / 2f
             image.pivotY = 0f
             breathing = android.animation.ValueAnimator.ofFloat(1f, 1.03f).apply {
                 duration = 7000
@@ -246,7 +301,7 @@ class LobbyView(context: Context) : FrameLayout(context) {
         }, LayoutParams(MATCH_PARENT, dp(200)))
         addView(View(context).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(LobbyTheme.alpha(t.dark, 0), t.dark))
-        }, LayoutParams(MATCH_PARENT, dp(240)).apply { topMargin = artBottom - dp(240) })
+        }, LayoutParams(MATCH_PARENT, dp(if (land) 140 else 240)).apply { topMargin = artBottom - dp(if (land) 140 else 240) })
         addView(View(context).apply { setBackgroundColor(t.dark) }, LayoutParams(MATCH_PARENT, MATCH_PARENT).apply { topMargin = artBottom })
 
         // 위: 레진·출석 표시, 설정
@@ -271,7 +326,15 @@ class LobbyView(context: Context) : FrameLayout(context) {
         hud.addView(roundIcon(R.drawable.ic_settings, 40, context.getString(R.string.lobby_settings)) { actions.onSettings() })
         addView(hud, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dp(16), insetTop + dp(12), dp(16), 0) })
 
+        // 말풍선 자리: 세로는 왼쪽 16 ~ 메뉴 앞 86. 가로는 그림 오른쪽 끝부터 메뉴 앞까지(최소 220dp).
+        val bubbleLeft = if (land) {
+            val artRight = art?.let { (w + minOf(h * it.width / it.height, w)) / 2 } ?: (w / 2)
+            maxOf(panelW, minOf(artRight - dp(24), w - dp(86 + 220)))
+        } else dp(16)
+        val bubbleW = w - bubbleLeft - dp(86)
         // 말풍선: 최애의 대사(있으면) + 앱이 한 일 한 줄. 누르면 다른 대사, 🔊는 지금 대사 다시 듣기, ✕는 닫기.
+        bubbleText = ui.quote ?: ui.greeting
+        bubbleView = null
         if (!bubbleHidden) LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -292,7 +355,7 @@ class LobbyView(context: Context) : FrameLayout(context) {
                     setPadding(0, 0, 0, dp(4))
                 }
                 // 말풍선 글자 폭(화면 폭 - 좌우 여백 16·86 - 안쪽 14·14 - 음성 표시)으로 줄 수를 미리 센다.
-                val textWidth = w - dp(16 + 86 + 28 + 26) - if (ui.voice) dp(30) else 0
+                val textWidth = bubbleW - dp(28 + 26) - if (ui.voice) dp(30) else 0
                 val lines = if (long && textWidth > 0) android.text.StaticLayout.Builder
                     .obtain(quoteView.text, 0, quoteView.text.length, quoteView.paint, textWidth)
                     .setLineSpacing(dp(2).toFloat(), 1f).build().lineCount else 0
@@ -303,6 +366,8 @@ class LobbyView(context: Context) : FrameLayout(context) {
                     setOnClickListener {
                         expandedQuote = if (open) null else ui.quote
                         lastBind?.invoke()
+                        // 펼쳐 읽는 동안은 두고, 접으면 다시 조금 뒤에 사라진다.
+                        if (expandedQuote == null && !voiceOn) scheduleHide(readTimeMs())
                     }
                 }
                 addView(LinearLayout(context).apply {
@@ -331,7 +396,8 @@ class LobbyView(context: Context) : FrameLayout(context) {
                 })
             }
         }.let { bubble ->
-            addView(bubble, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(16), bubbleTop(bubble, ui.face, art, w, h), dp(86), 0) })
+            addView(bubble, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(bubbleLeft, bubbleTop(bubble, ui.face, art, w, h), dp(86), 0) })
+            bubbleView = bubble
         }
 
         // 오른쪽 메뉴
@@ -402,7 +468,7 @@ class LobbyView(context: Context) : FrameLayout(context) {
             setPadding(0, dp(8), 0, dp(12))
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         bottom.setPadding(0, 0, 0, insetBottom)
-        addView(bottom, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+        addView(bottom, LayoutParams(if (land) panelW else MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
         bound = true
     }
 
@@ -488,7 +554,7 @@ class LobbyView(context: Context) : FrameLayout(context) {
     private fun closeButton() = text("✕", 13f, 0xFF7A8296.toInt()).apply {
         setPadding(dp(8), 0, 0, dp(4))
         contentDescription = context.getString(R.string.lobby_bubble_close_desc)
-        setOnClickListener { bubbleHidden = true; lastBind?.invoke() }
+        setOnClickListener { bubbleHidden = true; removeCallbacks(autoHide); lastBind?.invoke() }
     }
 
     private fun roundIcon(icon: Int, size: Int, description: String?, onClick: (() -> Unit)? = null) = FrameLayout(context).apply {
@@ -515,7 +581,7 @@ class LobbyView(context: Context) : FrameLayout(context) {
  * 게임에서 로비 메뉴에 들어간 것처럼 오른쪽에서 들어오고, 뒤로 가기로 로비에 돌아간다.
  */
 class LobbyMenu(
-    context: Context, title: String, private val t: LobbyTheme, bust: Bitmap?, who: String, element: String, onBack: () -> Unit,
+    context: Context, val title: String, private val t: LobbyTheme, bust: Bitmap?, who: String, element: String, onBack: () -> Unit,
 ) : FrameLayout(context) {
     private val numerals: Typeface = context.resources.getFont(R.font.hoyo_numerals)
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -538,9 +604,6 @@ class LobbyMenu(
 
     companion object {
         const val HEADER_DP = 176
-
-        /** 아이템 그림을 받는 일꾼 하나(메뉴를 여러 번 열어도 같은 것을 쓴다). */
-        private val iconPool = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "item-icons").apply { isDaemon = true } }
 
         /** 로비 메뉴 바탕색(다크 모드면 어둡게). 로비에서 연 카드 화면도 같은 바탕을 쓴다. */
         fun pageColor(context: Context, t: LobbyTheme): Int {
@@ -632,25 +695,45 @@ class LobbyMenu(
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
     })
 
-    /** 아이콘 + 제목 + 오른쪽 작은 글자 한 줄(리딤 기록·오늘 보상 등). */
-    fun LinearLayout.row(icon: Int, title: String, right: String? = null, onClick: (() -> Unit)? = null) = addView(LinearLayout(context).apply {
+    /** 메뉴 내용을 처음부터 다시 그린다(늦게 도착한 자료로). 여는 쪽이 정한다. */
+    var rebuild: (() -> Unit)? = null
+
+    /**
+     * 아이콘 + 제목 + 오른쪽 작은 글자 한 줄(리딤 기록·오늘 보상 등).
+     * [art]는 게임 아이템 그림 주소(호요랩). 공식 그림을 쓰면 그 그림, 아니면 [icon].
+     */
+    fun LinearLayout.row(icon: Int, title: String, right: String? = null, art: String? = null, onClick: (() -> Unit)? = null) = addView(LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(0, dp(10), 0, 0)
         onClick?.let { action -> setOnClickListener { action() } }
-        addView(iconTile(icon, 36), LinearLayout.LayoutParams(dp(36), dp(36)))
+        addView(iconTile(icon, 36, art), LinearLayout.LayoutParams(dp(36), dp(36)))
         addView(text(title, 14f, if (onClick != null) accent else context.getColor(R.color.ink), bold = onClick != null).apply {
             setPadding(dp(12), 0, dp(8), 0)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        right?.let { addView(text(it, 12f, context.getColor(R.color.ink_muted))) }
+        // 오른쪽 글자는 한 줄로, 길면 줄여서(제목을 밀어내지 않게).
+        right?.let { addView(text(it, 12f, context.getColor(R.color.ink_muted)).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = dp(180)
+        }) }
     })
 
     /** 원래 앱의 아이템 아이콘을 옅은 원소 색 동그라미에. */
-    private fun iconTile(icon: Int, size: Int) = FrameLayout(context).apply {
+    private fun iconTile(icon: Int, size: Int, art: String? = null) = FrameLayout(context).apply {
         background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(soft) }
-        addView(ImageView(context).apply { setImageResource(icon) }, LayoutParams(dp(size * 58 / 100), dp(size * 58 / 100), Gravity.CENTER))
+        // 게임 아이템 그림은 테두리까지 그려져 있어 앱 아이콘보다 조금 크게.
+        val official = art?.let { Lobby.cachedItemIcon(context, it) }
+        val small = dp(size * 58 / 100)
+        val big = dp(size * 76 / 100)
+        val image = ImageView(context).apply { if (official != null) setImageBitmap(official) else setImageResource(icon) }
+        addView(image, LayoutParams(if (official != null) big else small, if (official != null) big else small, Gravity.CENTER))
+        if (official == null && art != null) Lobby.itemIconAsync(context, art) {
+            image.setImageBitmap(it)
+            image.layoutParams = (image.layoutParams as LayoutParams).apply { width = big; height = big }
+        }
     }
 
     /** 큰 숫자 여러 개를 나란히, 예: (4/5, 탐사 파견). */
@@ -715,10 +798,7 @@ class LobbyMenu(
                             val cached = Lobby.cachedItemIcon(context, slot.icon)
                             if (cached != null) setImageBitmap(cached) else {
                                 setImageResource(ItemIcons.of(slot.name))
-                                if (slot.icon.isNotEmpty() && Lobby.officialArtAllowed(context)) iconPool.execute {
-                                    val bmp = Lobby.itemIcon(context, slot.icon)
-                                    if (bmp != null) post { setImageBitmap(bmp) }
-                                }
+                                Lobby.itemIconAsync(context, slot.icon) { setImageBitmap(it) }
                             }
                         }, LinearLayout.LayoutParams(dp(26), dp(26)))
                         addView(text(CheckInCalendar.compact(slot.count), 11f, context.getColor(R.color.ink)).apply { gravity = Gravity.CENTER; maxLines = 1 })

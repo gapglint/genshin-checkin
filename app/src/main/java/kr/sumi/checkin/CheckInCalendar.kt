@@ -15,7 +15,7 @@ data class CalendarSlot(val name: String, val count: Int, val icon: String = "")
 object CheckInCalendar {
     fun parseAwards(home: JSONObject): List<CalendarSlot> {
         val awards = home.optJSONObject("data")?.optJSONArray("awards") ?: return emptyList()
-        return (0 until awards.length()).map { awards.getJSONObject(it) }.map { CalendarSlot(it.optString("name"), it.optInt("cnt"), it.optString("icon")) }
+        return (0 until awards.length()).map { awards.getJSONObject(it) }.map { CalendarSlot(RewardHistory.itemName(it.optString("name")), it.optInt("cnt"), it.optString("icon")) }
     }
 
     /** 오늘 이미 받아 왔으면 다시 받지 않는다. */
@@ -52,6 +52,6 @@ object CheckInCalendar {
         JSONArray(slots.map { JSONObject().put("name", it.name).put("cnt", it.count).put("icon", it.icon) }).toString()
 
     internal fun fromJson(raw: String): List<CalendarSlot> = JSONArray(raw).let { array ->
-        (0 until array.length()).map { array.getJSONObject(it) }.map { CalendarSlot(it.optString("name"), it.optInt("cnt"), it.optString("icon")) }
+        (0 until array.length()).map { array.getJSONObject(it) }.map { CalendarSlot(RewardHistory.itemName(it.optString("name")), it.optInt("cnt"), it.optString("icon")) }
     }
 }
