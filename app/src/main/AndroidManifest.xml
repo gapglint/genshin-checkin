@@ -68,6 +68,15 @@
             android:name=".RedeemAlarmReceiver"
             android:exported="false" />
 
+        <!-- 레진 위젯 설정: 홈 화면(런처)이 여므로 밖에서 열 수 있어야 한다. -->
+        <activity
+            android:name=".ResinWidgetConfigActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <receiver
             android:name=".ResinWidget"
             android:exported="false"
