@@ -72,10 +72,12 @@ jobs:
           ./gradlew bundleRelease
           mv app/build/outputs/bundle/release/app-release.aab genshin-checkin.aab
 
+      # 아티팩트는 7일만 둔다(계정의 Actions 저장 공간 0.5GB를 넘지 않게). 릴리스의 APK·AAB는 따로 남는다.
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request'
         with:
           name: genshin-checkin
+          retention-days: 7
           path: |
             genshin-checkin.apk
             genshin-checkin.aab
