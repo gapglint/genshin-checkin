@@ -20,9 +20,18 @@ internal inline fun SharedPreferences.edit(commit: Boolean = false, block: Share
 class Store(private val context: Context, val accountId: String) {
     private val prefs = context.getSharedPreferences(fileName(accountId), Context.MODE_PRIVATE)
 
+    /**
+     * 호요랩 로그인 쿠키. [CookieVault]로 암호화해 저장한다.
+     * 예전 버전이 평문으로 저장한 쿠키는 처음 읽을 때 암호화해 다시 저장한다(다시 로그인하지 않아도 되게).
+     */
     var cookie: String?
-        get() = prefs.getString("cookie", null)
-        set(value) = prefs.edit { putString("cookie", value) }
+        get() {
+            val stored = prefs.getString("cookie", null) ?: return null
+            val plain = CookieVault.open(stored)
+            if (plain != null && !CookieVault.isSealed(stored)) CookieVault.seal(plain)?.let { sealed -> prefs.edit { putString("cookie", sealed) } }
+            return plain
+        }
+        set(value) = prefs.edit { putString("cookie", value?.let { CookieVault.seal(it) ?: it }) }
 
     var lastResult: String?
         get() = prefs.getString("last_result", null)
