@@ -939,7 +939,7 @@ object Lobby {
         // 2의 거듭제곱으로만 줄이면 화면의 두 배 가까이 남는다. 화면 폭에 맞춰 메모리를 줄인다.
         if (bmp.width <= maxWidth * 5 / 4) return bmp
         return try {
-            Bitmap.createScaledBitmap(bmp, maxWidth, bmp.height * maxWidth / bmp.width, true).also { if (it !== bmp) bmp.recycle() }
+            Bitmap.createScaledBitmap(bmp, maxWidth, (bmp.height * maxWidth / bmp.width).coerceAtLeast(1), true).also { if (it !== bmp) bmp.recycle() }
         } catch (e: OutOfMemoryError) { bmp }
     }
 
