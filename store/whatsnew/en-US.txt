@@ -1,7 +1,7 @@
-0.18 preview (testers)
-• Reward history: monthly totals include redeem codes and every check-in of the month
-• Resin widget: teapot coins in the small size, in-game icons, long-press for background opacity
-• Login cookie stored encrypted with a device key (Android Keystore)
+0.18.1 preview (testers)
+• Lobby photo: long screenshots no longer close the app; a failed save keeps your old photo
+• Reward history: monthly totals include redeem codes and every check-in
+• Resin widget: teapot coins in the small size, in-game icons, background opacity
+• Login cookie stored encrypted (Android Keystore)
 • Lobby: character shows in landscape; the speech bubble fades after a moment
-• Lobby menus: game item art in today, history and code rows; readable code rewards
-• Codes with unknown rewards use a gift icon
+• Game item art in today, history and code rows; unknown rewards use a gift icon

@@ -26,8 +26,8 @@ android {
         applicationId = "kr.sumi.checkin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 71
-        versionName = "0.18.0"
+        versionCode = 72
+        versionName = "0.18.1"
     }
 
     signingConfigs {
