@@ -870,22 +870,51 @@ object Lobby {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: throw IOException("사진을 열 수 없어요")
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("사진을 읽을 수 없어요")
+        val sample = sampleSize(bounds.outWidth, bounds.outHeight, maxWidth)
+        // 메모리가 모자라 나는 오류는 Exception이 아니라서, 그대로 두면 안내 없이 앱이 꺼진다.
+        val upright = try {
+            val bmp = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
+                ?: throw IOException("사진을 읽을 수 없어요")
+            // 폰 카메라 사진은 돌려 찍은 방향을 따로 적어 둔다. 그대로 저장하면 옆으로 누워 보인다.
+            val degrees = try {
+                resolver.openInputStream(uri)?.use { when (android.media.ExifInterface(it).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
+                    android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90
+                    android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180
+                    android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270
+                    else -> 0
+                } } ?: 0
+            } catch (e: Exception) { 0 }
+            if (degrees == 0) bmp else
+                Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, android.graphics.Matrix().apply { postRotate(degrees.toFloat()) }, true)
+                    .also { if (it !== bmp) bmp.recycle() }
+        } catch (e: OutOfMemoryError) {
+            throw IOException("사진이 너무 커요", e)
+        }
+        // 다 쓴 뒤에 바꿔 넣는다. 쓰다가 실패해도 쓰던 사진은 그대로 남는다.
+        val file = photoFile(context)
+        val part = File(file.parentFile, file.name + ".part")
+        try {
+            val ok = part.outputStream().use { upright.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            if (!ok) throw IOException("사진을 저장하지 못했어요")
+            if (!part.renameTo(file)) throw IOException("사진을 저장하지 못했어요")
+        } finally {
+            part.delete()
+            upright.recycle()
+        }
+    }
+
+    /**
+     * 읽을 때 줄일 배수(2의 거듭제곱). 폭은 화면 폭의 두 배 아래로, 전체 픽셀은 화면 폭 제곱의 여덟 배 아래로 맞춘다.
+     * 폭만 보면 세로로 아주 긴 캡처(1080×20000 같은)를 거의 그대로 읽어 메모리가 모자라진다.
+     */
+    internal fun sampleSize(width: Int, height: Int, maxWidth: Int): Int {
+        val max = maxWidth.coerceAtLeast(1)
+        val limit = max.toLong() * max * 8
         var sample = 1
-        while (bounds.outWidth / (sample * 2) >= maxWidth) sample *= 2
-        val bmp = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
-            ?: throw IOException("사진을 읽을 수 없어요")
-        // 폰 카메라 사진은 돌려 찍은 방향을 따로 적어 둔다. 그대로 저장하면 옆으로 누워 보인다.
-        val degrees = try {
-            resolver.openInputStream(uri)?.use { when (android.media.ExifInterface(it).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
-                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90
-                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180
-                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270
-                else -> 0
-            } } ?: 0
-        } catch (e: Exception) { 0 }
-        val upright = if (degrees == 0) bmp else
-            Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, android.graphics.Matrix().apply { postRotate(degrees.toFloat()) }, true)
-        photoFile(context).outputStream().use { upright.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        while (width / (sample * 2) >= max ||
+            (width.toLong() / sample) * (height.toLong() / sample) > limit) sample *= 2
+        return sample
     }
 
     /** 그림으로 읽히는 것만, 다 쓴 뒤에 이름을 바꿔 저장한다(오류 화면이나 끊긴 파일이 남아 계속 쓰이지 않게). */
@@ -902,12 +931,16 @@ object Lobby {
     private fun decode(file: File, maxWidth: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) >= maxWidth) sample *= 2
-        val bmp = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val sample = sampleSize(bounds.outWidth, bounds.outHeight, maxWidth)
+        val bmp = try {
+            BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+        } catch (e: OutOfMemoryError) { null } ?: return null
         // 2의 거듭제곱으로만 줄이면 화면의 두 배 가까이 남는다. 화면 폭에 맞춰 메모리를 줄인다.
         if (bmp.width <= maxWidth * 5 / 4) return bmp
-        return Bitmap.createScaledBitmap(bmp, maxWidth, bmp.height * maxWidth / bmp.width, true).also { if (it !== bmp) bmp.recycle() }
+        return try {
+            Bitmap.createScaledBitmap(bmp, maxWidth, bmp.height * maxWidth / bmp.width, true).also { if (it !== bmp) bmp.recycle() }
+        } catch (e: OutOfMemoryError) { bmp }
     }
 
     // ---------- 네트워크 ----------

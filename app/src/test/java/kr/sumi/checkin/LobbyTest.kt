@@ -9,6 +9,19 @@ import org.junit.Test
 class LobbyTest {
     init { TestText.install() }
 
+    @Test fun photoSampleKeepsWidthAndPixelsBounded() {
+        // 보통 폰 사진: 폭 기준으로 줄인다(예전과 같다).
+        assertEquals(2, Lobby.sampleSize(4000, 3000, 1080))
+        assertEquals(1, Lobby.sampleSize(1080, 2400, 1080))
+        // 세로로 아주 긴 캡처: 폭은 좁아도 픽셀 수로 줄인다.
+        val tall = Lobby.sampleSize(1080, 20000, 1080)
+        assertEquals(2, tall)
+        assertTrue((1080L / tall) * (20000L / tall) <= 1080L * 1080 * 8)
+        assertEquals(4, Lobby.sampleSize(1080, 100000, 1080))
+        // 화면 폭을 못 읽어 0이 와도 멈추지 않고 끝난다.
+        assertEquals(8, Lobby.sampleSize(10, 10, 0))
+    }
+
     @Test fun parsesBattleChronicleCharacters() {
         val json = JSONObject("""{"retcode":0,"data":{"avatars":[
           {"id":10000073,"name":"나히다","element":"Dendro","rarity":5,"level":90,"fetter":10,"actived_constellation_num":2,"image":"https://example.com/n.png"},
